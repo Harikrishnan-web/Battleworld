@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BATTLEWORLD — 2D Multi-Agent Castle Simulation</title>
+  <meta name="description" content="An original pixel-art 2D multi-agent castle simulation that runs directly in the browser on GitHub Pages." />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="crest" aria-hidden="true">♛</span>
+        <h1>BATTLEWORLD</h1>
+      </div>
+
+      <div class="hud-stats" id="hud-stats" aria-live="polite">
+        <span class="stat"><strong id="hud-day">Day 1</strong> <span id="hud-time">08:00</span></span>
+        <span class="stat">Crown: <strong id="hud-king">Harikrishnan</strong></span>
+        <span class="stat">Weather: <strong id="hud-weather">Clear</strong></span>
+        <span class="stat">Food: <strong id="hud-food">85</strong></span>
+        <span class="stat">Power: <strong id="hud-power">90</strong></span>
+        <span class="stat">Water: <strong id="hud-water">90</strong></span>
+      </div>
+
+      <div class="sim-controls">
+        <button id="btn-toggle-run" type="button" title="Pause or resume simulation">Pause</button>
+        <button id="btn-speed" type="button" title="Cycle simulation speed">1×</button>
+        <button id="btn-llm-settings" type="button" title="Optional online LLM settings">LLM</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="canvas-shell" aria-label="Castle simulation canvas">
+        <canvas id="battleworld-canvas" width="960" height="608"></canvas>
+        <div class="canvas-hint" id="canvas-hint">Click any resident to inspect memories &amp; relationships.</div>
+      </section>
+
+      <aside class="sidepanel">
+        <section class="panel-block">
+          <h2>GOD Console</h2>
+          <div id="god-controls" class="god-grid"></div>
+          <form id="god-whisper-form" class="whisper-form">
+            <input
+              id="god-whisper-input"
+              type="text"
+              maxlength="120"
+              placeholder="Send a castle-wide omen..."
+              aria-label="Send a message from GOD to all residents"
+            />
+            <button type="submit">Send</button>
+          </form>
+        </section>
+
+        <section class="panel-block">
+          <h2>Residents</h2>
+          <ul id="agent-list" class="agent-list"></ul>
+        </section>
+
+        <section class="panel-block inspector-block" id="inspector-block" hidden>
+          <div class="inspector-head">
+            <h2 id="inspector-name">Resident</h2>
+            <button id="btn-close-inspector" type="button" class="mini-btn" aria-label="Close inspector">×</button>
+          </div>
+          <div id="inspector-body" class="inspector-body"></div>
+        </section>
+
+        <section class="panel-block log-block">
+          <h2>Chronicle</h2>
+          <ul id="event-log" class="event-log"></ul>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Optional Online LLM Configuration (session-only, never hardcoded) -->
+  <div id="llm-modal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="llm-modal-title">
+      <div class="modal-head">
+        <h2 id="llm-modal-title">Optional Online LLM</h2>
+        <button id="btn-close-llm" type="button" class="mini-btn" aria-label="Close LLM dialog">×</button>
+      </div>
+      <p class="modal-note">
+        BATTLEWORLD runs 100% locally in your browser without any AI key. Optionally connect an
+        OpenAI-compatible HTTPS endpoint (recommended: a CORS-enabled proxy so you never put private keys in the browser).
+        Keys are stored only in <code>sessionStorage</code> and cleared when this tab closes.
+      </p>
+      <form id="llm-form" class="llm-form">
+        <label class="checkbox-row">
+          <input id="llm-enabled" type="checkbox" />
+          Enable online LLM dialogue enrichment
+        </label>
+        <label>
+          Endpoint URL
+          <input id="llm-endpoint" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
+        </label>
+        <label>
+          Model
+          <input id="llm-model" type="text" placeholder="gpt-4o-mini" />
+        </label>
+        <label>
+          API Key (optional if using a proxy)
+          <input id="llm-key" type="password" autocomplete="off" placeholder="Stored only in sessionStorage" />
+        </label>
+        <div class="modal-actions">
+          <button id="btn-llm-clear" type="button" class="danger">Clear Key</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+        <div id="llm-status" class="llm-status"></div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="./environment.js"></script>
+</body>
+</html>
