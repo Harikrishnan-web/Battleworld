@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171e1a">
+<title>Battleworld — The Living Castle</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="crest" aria-hidden="true">♜</span><div><h1>BATTLEWORLD</h1><p>The living castle</p></div></div>
+  <div class="sim-status"><i id="light"></i><span id="status">Running</span><span class="slash">/</span><strong id="clock">Day 1 · 08:00</strong></div>
+  <div class="controls">
+    <button id="run" class="primary">Ⅱ Pause</button>
+    <button id="step">Step</button>
+    <label class="speed">Speed <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+  </div>
+</header>
+<main class="layout">
+  <div class="world-column">
+    <section class="world panel">
+      <div class="section-head scene-head">
+        <div><p class="overline">THE CASTLE</p><h2>Castle grounds</h2></div>
+        <div id="king-label" class="ruler"><span aria-hidden="true">♛</span> Harikrishnan</div>
+      </div>
+      <div id="stats" class="world-stats" aria-label="World conditions"></div>
+      <div class="canvas-wrap">
+         <canvas id="castle" aria-label="Top-down map with animated residents. Drag to pan and use zoom controls." tabindex="0"></canvas>
+         <div class="map-tools"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-reset" title="Fit castle to view" aria-label="Fit map">⛶</button></div>
+         <div class="compass" aria-hidden="true">↑ N</div>
+      </div>
+      <div class="event-strip"><div class="overline">CURRENT SITUATION</div><p id="event-text"></p><span id="event-kind"></span></div>
+    </section>
+    <section class="panel chronicle">
+      <div class="section-head"><div><h2>Castle chronicle</h2></div><label class="filter">Show <select id="filter"><option value="all">All activity</option><option value="dialogue">Conversations</option><option value="world">World events</option></select></label></div>
+      <div id="log" class="log" aria-live="off"></div>
+    </section>
+  </div>
+  <aside class="side-column">
+    <section class="panel residents">
+      <div class="section-head"><h2>Residents</h2><span class="secondary">5</span></div>
+      <div id="residents"></div>
+      <div id="inspector" class="inspector"></div>
+    </section>
+    <section class="panel god">
+      <div class="section-head"><h2><span class="gold">✦</span> GOD console</h2></div>
+      <form id="scenario-form">
+        <label for="scenario">Introduce a situation</label>
+        <textarea id="scenario" rows="3" maxlength="400" placeholder="A thunderstorm is approaching the castle…"></textarea>
+        <button type="submit" class="primary wide">Release event <span>↗</span></button>
+      </form>
+      <div id="presets" class="presets"></div>
+      <div class="rule"></div>
+      <label for="ruler-select">Royal succession</label>
+      <div class="ruler-select"><select id="ruler-select"></select><button id="decree">Decree</button></div>
+      <label for="hour-select">Time of day</label>
+      <div class="ruler-select"><select id="hour-select"><option value="6">Dawn · 06:00</option><option value="12">Noon · 12:00</option><option value="18">Dusk · 18:00</option><option value="23">Night · 23:00</option></select><button id="set-hour">Set time</button></div>
+      <details id="ai-config">
+        <summary>Decision engine <span id="engine-label">Rules</span></summary>
+        <p>Rules mode runs in the browser. Connect a trusted hosted service to enable cloud AI. The service receives character observations and memories.</p>
+        <form id="cloud-form">
+          <label for="endpoint">HTTPS inference endpoint</label>
+          <input id="endpoint" type="url" placeholder="https://your-service.example/decide">
+          <label for="access-token">Access token (optional)</label>
+          <input id="access-token" type="password" autocomplete="off" placeholder="Session access token">
+          <button class="primary wide" type="submit">Connect cloud AI</button>
+          <button id="rules" type="button" class="wide">Use browser rules</button>
+        </form>
+      </details>
+      <p id="notice" class="notice" role="status"></p>
+      <div class="rule"></div>
+      <div class="data"><button id="export" title="Download world state">Export state</button><button id="reset" class="danger">Reset castle</button></div>
+    </section>
+  </aside>
+</main>
+<footer><span>BATTLEWORLD · Castle chronicle v2.0</span><span id="save-label">State saved on this browser</span></footer>
+<script type="module" src="./god.js"></script>
+</body>
+</html>
