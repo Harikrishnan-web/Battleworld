@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171b1a">
+<title>Battleworld — Castle Simulation</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="crest" aria-hidden="true">♜</span><div><h1>BATTLEWORLD</h1><p>Castle simulation</p></div></div>
+  <div class="clock"><span id="status-light"></span><span id="status">Paused</span><span class="sep">/</span><span id="time">Day 1 · 08:00</span></div>
+  <div class="toolbar"><button id="step" class="button subtle">Step</button><button id="run" class="button primary">▶ Run</button><label class="speed"><span>Speed</span><select id="speed"><option value="2200">1×</option><option value="1100">2×</option><option value="400">5×</option></select></label></div>
+</header>
+<main class="layout">
+  <aside class="residents panel">
+    <div class="panel-title"><h2>Residents</h2><span>5</span></div>
+    <div id="residents"></div>
+    <div class="resident-detail" id="detail"><h3>Resident journal</h3><p>Select a resident to inspect their activity and private memory.</p></div>
+  </aside>
+  <section class="world panel">
+    <div class="world-heading"><div><div class="eyebrow">THE KEEP</div><h2>Castle grounds</h2></div><span id="ruler" class="ruler"></span></div>
+    <div class="world-stats" id="world-stats"></div>
+    <div class="map-shell" id="map-shell">
+      <div class="map-border"><span class="tower tl"></span><span class="tower tr"></span><span class="tower bl"></span><span class="tower br"></span>
+      <div id="map" class="map" aria-label="Interactive castle floor plan"></div></div>
+      <div class="map-bottom"><span>↑ N</span><span>Click a resident to inspect</span><span>14 rooms</span></div>
+    </div>
+    <div class="world-event"><span class="eyebrow">CURRENT SITUATION</span><p id="event"></p></div>
+  </section>
+  <aside class="god panel">
+    <div class="panel-title"><h2><span class="god-symbol">✦</span> GOD console</h2></div>
+    <p class="muted">Change the world, not the residents.</p>
+    <form id="scenario-form"><label for="scenario">Introduce a situation</label><textarea id="scenario" placeholder="A storm is coming…" maxlength="500" rows="4"></textarea><button class="button primary wide" type="submit">Release event <span>↗</span></button></form>
+    <div class="presets" id="presets"></div>
+    <div class="divider"></div>
+    <label for="king">Royal succession</label><select id="king"></select><button id="crown" class="button subtle wide">Decree a new ruler</button>
+    <div class="divider"></div>
+    <label for="brain">Decision engine</label><select id="brain"><option value="rules">Rules · free browser demo</option><option value="model">Local AI · Ollama</option></select>
+    <p id="brain-note" class="muted">Rules-based agents. For generated dialogue, run the optional local model server.</p>
+    <div id="error" role="alert"></div>
+    <div class="data-buttons"><button class="button subtle" id="export">Export state</button><button class="button danger" id="reset">Reset</button></div>
+  </aside>
+  <section class="chronicle panel">
+    <div class="panel-title"><h2>Castle chronicle</h2><label class="filter"><span>Filter</span><select id="filter"><option value="all">Everything</option><option value="speak">Conversations</option><option value="event">World events</option></select></label></div>
+    <div id="log" class="log" role="log" aria-label="Castle chronicle"></div>
+  </section>
+</main>
+<footer>Battleworld v1.0 · Local simulation state · Fictional residents, not real-person replicas.</footer>
+<script type="module" src="./src/ui/app.js"></script>
+</body>
+</html>
