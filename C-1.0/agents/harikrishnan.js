@@ -5,10 +5,36 @@ export default {
  sprite:{skin:"#d8a170",hair:"#38251f",shirt:"#944951",trim:"#f1ca72",pants:"#4a3946",boots:"#322c2d",accessory:"cloak"},
  animation:{walk:6,idle:1.4,talk:7,gesture:1.2},
  preferences:{creativity:10,initiative:9,rest:2,social:8,fitness:4,practical:7},
+ // Initiative is this resident's choice, not a scheduled world event.
+ initiative(o,h){
+   const fresh=o.self.lastCallEvent!==o.event.id,w=o.world;
+   if(o.election&&fresh)return h.invite("election","throne",["giri","jeeva"],4,"I want to hear everyone's view on the crown.");
+   if((w.damage||!w.power)&&fresh)return h.invite(!w.power?"outage":"damage","workshop",["akshay","giri","jeeva"],2,"I need a second opinion on the equipment.");
+   if(w.weather==="storm"&&!w.secure&&fresh)return h.invite("storm","hall",["jeeva","giri","akshay"],3,"Let's agree on how to protect the castle.");
+   if(w.food<5&&fresh)return h.invite("shortage","kitchen",["giri","jeeva"],2,"We need a plan for food.");
+   if(o.event.kind==="custom"&&fresh)return h.invite("custom","hall",["giri","akshay"],2,"Can we work out what the new situation means?");
+   if(o.self.socialNeed>42&&h.chance(.48))return h.invite("invention",o.king===this.id?"throne":"workshop",["akshay","giri"],2,"I want feedback on a new idea before I try it.");
+   return null;
+ },
+ acceptInvite(o,h,i){
+   if(o.self.hunger>82||o.self.energy<24)return {response:"decline",reason:"I need to eat or rest first"};
+   if(["repair","cook","secure"].includes(o.self.task))return {response:"defer",reason:"Finishing important work"};
+   if(i.topic==="training"&&h.chance(.35))return {response:"decline",reason:"I'd rather finish my project"};
+   return {response:"accept",reason:"A second opinion is worth my time"};
+ },
+ interrupt(o,h){return o.event.id>0&&o.self.task!=="eat"&&o.self.task!=="sleep"&&(o.world.damage>0||!o.world.power||o.world.weather==="storm"&&!o.world.secure||o.world.food<4);},
+ speakBid(o,h){
+   const c=o.conversation,last=c.messages.at(-1),n=c.messages.filter(x=>x.actor===this.id).length;
+   if(n>=3||n>=1&&c.commitments.length>=2&&!h.chance(.35))return 0;
+   return (last?.to===this.id?9:0)+(c.host===this.id?4:0)+(!n?4:1)+(h.chance(.4)?3:0);
+ },
  converse(o,h){
    const c=o.conversation, last=c.messages.at(-1), own=c.messages.filter(m=>m.actor===this.id).length;
    const from=c.participants.find(p=>p.id===last?.actor)?.name?.split(" ")[0];
    const opening=from?from+", ":"";
+   if(c.topic==="training")return {speech:own?"I'll let you get back to practice.":"Jeeva, show me a routine I can actually stick to.",stance:own?"close":"agree",to:"jeeva",type:"exercise",target:"gym"};
+   if(c.topic==="music")return {speech:own?"Thanks for the company. I have a few things to work on.":"Giri, can we try something new in the music room today?",stance:own?"close":"observe",to:"giri",type:"music",target:"music"};
+   if(c.topic==="friendship")return {speech:own?"Good to catch up. I'll head back to my work.":h.pick(["I needed a break from the workshop. How's your day?","Does anyone have a good idea for something to do together?"]),stance:own?"close":"observe",to:last?.actor};
    if(own&&c.commitments.length)return {speech:opening+"we have "+c.commitments.length+" jobs agreed. I'll support the plan rather than start another invention.",stance:"agree",to:last?.actor};
    switch(c.topic){
     case "storm":return {speech:opening+"let's close the windows before the rain gets in. If the relay fails, I can look at the workshop.",stance:"offer",to:"jeeva",type:"repair",target:"workshop"};

@@ -25,6 +25,7 @@
         <div id="king-label" class="ruler"><span aria-hidden="true">♛</span> Harikrishnan</div>
       </div>
       <div id="stats" class="world-stats" aria-label="World conditions"></div>
+      <div class="speaking-strip" aria-live="polite"><div id="current-speaker" class="speaking-name">Castle is quiet</div><div id="current-speech" class="speaking-text">Residents are choosing what to do.</div></div>
       <div class="canvas-wrap">
          <canvas id="castle" aria-label="Top-down map with animated residents. Drag to pan and use zoom controls." tabindex="0"></canvas>
          <div class="map-tools"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-reset" title="Fit castle to view" aria-label="Fit map">⛶</button></div>
@@ -36,7 +37,9 @@
     <section class="panel conversation">
       <div class="section-head"><h2>Living conversations</h2><span id="meeting-status" class="secondary"></span></div>
       <div id="meeting-topic" class="meeting-topic"></div>
+      <div id="meeting-reason" class="meeting-reason"></div>
       <div id="meeting-people" class="meeting-people"></div>
+      <div id="meeting-invitations" class="meeting-invitations"></div>
       <div id="meeting-messages" class="meeting-messages"></div>
       <div id="meeting-commitments" class="meeting-commitments"></div>
     </section>
@@ -65,8 +68,8 @@
       <label for="hour-select">Time of day</label>
       <div class="ruler-select"><select id="hour-select"><option value="6">Dawn · 06:00</option><option value="12">Noon · 12:00</option><option value="18">Dusk · 18:00</option><option value="23">Night · 23:00</option></select><button id="set-hour">Set time</button></div>
       <details id="ai-config">
-        <summary>Decision engine <span id="engine-label">Browser society</span></summary>
-        <p>Browser society uses personality rules. Connect the included hosted Worker to enable LLM-generated conversations and selected decisions. The service receives fictional resident observations and memories.</p>
+        <summary>Decision engine <span id="engine-label">Personality rules</span></summary>
+        <p>Personality rules run without an AI account. Connect the hosted Worker for model-generated decisions, invitations, and conversations. The service receives fictional resident observations and memories.</p>
         <form id="cloud-form">
           <label for="endpoint">HTTPS inference endpoint</label>
           <input id="endpoint" type="url" placeholder="https://your-service.example/decide">
@@ -82,7 +85,7 @@
     </section>
   </aside>
 </main>
-<footer><span>BATTLEWORLD · Living society v3.0</span><span id="save-label">State saved on this browser</span></footer>
+<footer><span>BATTLEWORLD · Autonomous society v4.0</span><span id="save-label">State saved on this browser</span></footer>
 <script>
   if(location.protocol==="file:") document.getElementById("startup").textContent="Open this project through GitHub Pages or a local HTTP server, not directly as a file.";
   window.addEventListener("error",e=>{const box=document.getElementById("startup");box.hidden=false;box.textContent="Simulation error: "+(e.message||"A script could not load. Check that all project files were uploaded.");},true);

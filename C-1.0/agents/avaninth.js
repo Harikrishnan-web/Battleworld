@@ -5,10 +5,31 @@ export default {
  sprite:{skin:"#bd845c",hair:"#302723",shirt:"#397eaa",trim:"#a2deee",pants:"#344c70",boots:"#2b3444",accessory:"shark"},
  animation:{walk:7,idle:2.3,talk:8.8,gesture:1.9},
  preferences:{creativity:9,initiative:7,rest:4,social:10,fitness:5,practical:6},
+ initiative(o,h){
+   const fresh=o.self.lastCallEvent!==o.event.id;
+   if(o.event.kind==="festival"&&fresh)return h.invite("festival","hall",["giri","hari","jeeva"],4,"Everyone needs a celebration and a few fin-tastic jokes.");
+   if(o.self.socialNeed>51&&h.chance(.75))return h.invite("friendship",h.pick(["courtyard","hall","dining"]),["akshay","jeeva","hari"],h.chance(.4)?3:2,"I haven't caught up with you lot. Let's hang out.");
+   if(o.world.weather==="storm"&&!o.world.secure&&fresh&&h.chance(.25))return h.invite("storm","hall",["jeeva","giri"],2,"This aquarium is getting out of hand. Let's talk.");
+   return null;
+ },
+ acceptInvite(o,h,i){
+   if(o.self.energy<23||o.self.hunger>85)return {response:"decline",reason:"Even sharks need food and sleep"};
+   if(["repair","cook","eat"].includes(o.self.task))return {response:"defer",reason:"Finishing this, then I'll join"};
+   return {response:"accept",reason:"Sounds fin-tastic; I'll join"};
+ },
+ interrupt(o,h){return o.event.id>0&&o.event.kind==="festival"&&o.self.energy>35&&o.self.hunger<75&&o.self.task!=="eat";},
+ speakBid(o,h){
+   const c=o.conversation,last=c.messages.at(-1),n=c.messages.filter(x=>x.actor===this.id).length;
+   if(n>=2||n&&last?.stance==="joke")return 0;
+   return (last?.to===this.id?8:0)+(!n?5:1)+(c.topic==="friendship"||c.topic==="festival"?3:0)+(h.chance(.65)?2:0);
+ },
  converse(o,h){
    const c=o.conversation,last=c.messages.at(-1),to=last?.actor;
    const name=c.participants.find(p=>p.id===to)?.name?.split(" ")[0];
    const p=name?name+", ":"";
+   if(c.topic==="training")return {speech:p+"a shark never skips fin day. Let's see if I can keep up.",stance:"joke",to,type:"exercise",target:"gym"};
+   if(c.topic==="music")return {speech:p+"play something with a good bass line. Sharks love bass!",stance:"joke",to};
+   if(c.topic==="friendship")return {speech:p+h.pick(["my jokes have been swimming around my head all day. How's yours?","I missed this school of friends. Even sharks need company."]),stance:"joke",to};
    const choices={
     storm:["are we building a castle or an aquarium? I'll help before the sharks move in.","even a shark would ask for an umbrella. Let's keep everybody dry."],
     outage:["we've gone deep-sea mode. Good thing sharks don't need a lamp!","this is a blackout, not a submarine tour. Let's fix it."],

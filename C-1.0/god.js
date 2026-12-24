@@ -4,11 +4,11 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 let world=World.load(),selected="hari",running=true,speed=1,acc=0,last=0,lastUi=0;
 const INTERVAL=240,view=new CanvasView($("castle"),selectResident);
 const profileNodes={};
-let brainMode="Browser society",lastLogFilter="",lastLogSignature="";
+let brainMode="Personality rules",lastLogFilter="",lastLogSignature="";
 const notice=text=>{$("notice").textContent=text};
 function selectResident(id){if(!BY_ID[id])return;selected=id;refresh(true)}
 function hookWorld(){
- world.onBrainStatus=text=>{brainMode=world.brain?"Cloud AI":"Browser society";$("engine-label").textContent=brainMode;notice(text);refresh(true)};
+ world.onBrainStatus=text=>{brainMode=world.brain?"Cloud AI":"Personality rules";$("engine-label").textContent=brainMode;notice(text);refresh(true)};
 }
 hookWorld();
 for(const p of PEOPLE){
@@ -42,11 +42,11 @@ $("cloud-form").onsubmit=e=>{
   world.setBrain(new CloudBrain(url,secret));$("access-token").value="";brainMode="Cloud · connecting";$("engine-label").textContent=brainMode;notice("Cloud AI configured; first response will verify connectivity. Only a trusted endpoint should receive resident observations.");
  }catch(e){notice(e.message)}
 };
-$("rules").onclick=()=>{world.setBrain(null);brainMode="Browser society";$("engine-label").textContent=brainMode;notice("Browser rules mode active.")};
+$("rules").onclick=()=>{world.setBrain(null);brainMode="Personality rules";$("engine-label").textContent=brainMode;notice("Browser rules mode active.")};
 $("export").onclick=()=>{
  const url=URL.createObjectURL(new Blob([JSON.stringify(world.snapshot(),null,2)],{type:"application/json"})),a=el("a");a.href=url;a.download="battleworld-save.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 };
-$("reset").onclick=()=>{if(confirm("Reset the castle, all activities and memories?")){world.setBrain(null);world=new World();hookWorld();selected="hari";running=true;brainMode="Browser society";$("engine-label").textContent=brainMode;acc=0;view.reset();notice("A new castle has begun.");refresh(true);save()}};
+$("reset").onclick=()=>{if(confirm("Reset the castle, all activities and memories?")){world.setBrain(null);world=new World();hookWorld();selected="hari";running=true;brainMode="Personality rules";$("engine-label").textContent=brainMode;acc=0;view.reset();meetingSignature="";speechSignature="";notice("A new castle has begun.");refresh(true);save()}};
 function save(){$("save-label").textContent=world.save()?"State saved on this browser":"Storage unavailable · export state to keep it"}
 function meter(root,label,val,modifier=""){
  const row=el("div","meter-line");row.append(el("span","",label),el("span","",Math.round(val)+"%"));
@@ -61,6 +61,8 @@ function renderResidents(){
  const a=world.residents[selected],p=BY_ID[selected],root=$("inspector"),scroll=root.scrollTop;root.replaceChildren();
  root.append(el("h3","",p.name+(world.king===p.id?" · King":"")),el("p","",p.personality));
  root.append(el("div","intent","Goal: "+a.intent));
+ root.append(el("div","decision","Last decision: "+a.lastDecision+" · "+(a.decisionSource==="cloud"?"LLM":"rules")));
+ if(a.invite)root.append(el("div","decision","Invitation from "+BY_ID[a.invite.from].short+": "+a.invite.reason));
  meter(root,"Social need",a.socialNeed,"hunger");meter(root,"Energy",a.energy);meter(root,"Hunger",a.hunger,"hunger");meter(root,"Mood",a.mood,"mood");meter(root,"Fitness",a.fitness);meter(root,"Knowledge",a.knowledge);
  root.append(el("div","mem-title","Relationships"));
  for(const q of PEOPLE.filter(q=>q.id!==a.id))root.append(el("div","relation",q.short+" · trust "+Math.round(a.trust[q.id])+"/100"));
@@ -81,7 +83,7 @@ function renderLog(force=false){
  const root=$("log"),f=$("filter").value,signature=world.log.length+":"+world.log.at(-1)?.tick+":"+world.log.at(-1)?.text;
  if(!force&&signature===lastLogSignature&&f===lastLogFilter)return;
  lastLogSignature=signature;lastLogFilter=f;root.replaceChildren();
- const show=world.log.filter(m=>f==="all"||(f==="dialogue"?["speak","joke","reaction"].includes(m.type):["world","event","incident","crown","vote","system"].includes(m.type))).slice(-75).reverse();
+ const show=world.log.filter(m=>f==="all"||(f==="dialogue"?["speak","joke","reaction","invite","meeting"].includes(m.type):["world","event","incident","crown","vote","system"].includes(m.type))).slice(-75).reverse();
  for(const m of show){
   const row=el("div","log-entry"),who=el("span","log-name",BY_ID[m.actor]?.name||(m.actor==="god"?"GOD":"Castle")),content=el("div");
   if(BY_ID[m.actor])who.style.setProperty("--actor",BY_ID[m.actor].color);
@@ -90,34 +92,49 @@ function renderLog(force=false){
  }
  if(!show.length)root.append(el("div","log-empty","No matching activity yet."));
 }
-let meetingSignature="";
+let meetingSignature="",speechSignature="";
+function renderSpeech(){
+ const utterance=world.activeSpeech||world.lastSpeech;
+ const signature=utterance?utterance.actor+":"+utterance.started+":"+Boolean(world.activeSpeech):"quiet";
+ if(signature===speechSignature)return;speechSignature=signature;
+ const label=$("current-speaker"),body=$("current-speech");
+ label.textContent=utterance?(world.activeSpeech?"Speaking · ":"Last spoken · ")+BY_ID[utterance.actor].short+(utterance.to?" → "+BY_ID[utterance.to].short:""):"Castle is quiet";
+ label.style.color=utterance?BY_ID[utterance.actor].color:"";
+ body.textContent=utterance?utterance.text:"Residents are deciding what to do.";
+}
 function renderMeeting(force){
- const m=world.meeting||world.sessions.at(-1),signature=m?m.id+":"+m.phase+":"+m.messages.length+":"+m.commitments.length:"none";
+ const m=world.meeting||world.sessions.at(-1),signature=m?m.id+":"+m.phase+":"+m.messages.length+":"+m.commitments.length+":"+JSON.stringify(m.invites):"none";
  if(!force&&meetingSignature===signature)return;
  meetingSignature=signature;
- $("meeting-status").textContent=world.meeting?(m.phase==="gathering"?"Gathering":"In progress"):"Last council";
- $("meeting-topic").textContent=m?"Discussing "+topicLabel(m.topic):"Residents are going about their day.";
- const people=$("meeting-people"),messages=$("meeting-messages"),commits=$("meeting-commitments");
- people.replaceChildren();messages.replaceChildren();commits.replaceChildren();
+ $("meeting-status").textContent=world.meeting?({inviting:"Invitations",gathering:"Gathering",talking:"In progress"}[m.phase]||m.phase):m?"Last meeting":"No active meeting";
+ $("meeting-topic").textContent=m?BY_ID[m.host].short+" called a meeting · "+topicLabel(m.topic):"No resident has called a meeting yet.";
+ $("meeting-reason").textContent=m?ROOM[m.room].name+" — "+m.reason:"Residents are free to choose their own activities.";
+ const people=$("meeting-people"),invites=$("meeting-invitations"),messages=$("meeting-messages"),commits=$("meeting-commitments");
+ const priorScroll=messages.scrollTop,nearBottom=messages.scrollHeight-priorScroll-messages.clientHeight<35;
+ people.replaceChildren();invites.replaceChildren();messages.replaceChildren();commits.replaceChildren();
  if(!m)return;
- for(const id of m.participants){const n=el("span","meeting-person",BY_ID[id].short);n.style.setProperty("--actor",BY_ID[id].color);people.append(n)}
- if(!m.messages.length)messages.append(el("p","secondary","Waiting for residents to arrive and speak."));
+ for(const id of m.participants){const n=el("span","meeting-person",BY_ID[id].short+(id===m.host?" · host":""));n.style.setProperty("--actor",BY_ID[id].color);people.append(n)}
+ for(const [id,i] of Object.entries(m.invites||{})){
+  const row=el("div","invite-row"),name=el("strong","",BY_ID[id].short),detail=el("span","invite-detail",i.status+" — "+i.reason);
+  row.append(name,detail);invites.append(row);
+ }
+ if(!m.messages.length)messages.append(el("p","secondary",world.meeting?"Waiting for the invited residents to decide and arrive.":m.endReason||"No discussion took place."));
  for(const x of m.messages.filter(x=>x.text)){
   const row=el("div","conversation-line"),label=el("div","conversation-speaker",BY_ID[x.actor].short+(x.to?" → "+BY_ID[x.to].short:"")+" · "+(x.source==="cloud"?"LLM":"rules"));
   label.style.setProperty("--actor",BY_ID[x.actor].color);row.append(label,el("div","conversation-text",x.text));messages.append(row);
  }
- messages.scrollTop=messages.scrollHeight;
+ if(nearBottom||m.messages.length<=1)messages.scrollTop=messages.scrollHeight;else messages.scrollTop=priorScroll;
  if(m.commitments.length){
   commits.append(el("strong","","Agreed actions"));
   for(const c of m.commitments)commits.append(el("span","commit",BY_ID[c.actor].short+" · "+c.type.replace("_"," ")+(c.target&&ROOM[c.target]?" ("+ROOM[c.target].name+")":"")));
  }
 }
-function refresh(full){renderStats();renderResidents();renderMeeting(full);renderLog(full)}
+function refresh(full){renderStats();renderResidents();renderSpeech();renderMeeting(full);renderLog(full)}
 function frame(now){
  if(!last)last=now;const dt=Math.min(160,now-last);last=now;
  if(running){
   acc+=dt*speed;let updates=0;
-  while(acc>=INTERVAL&&updates<8){acc-=INTERVAL;world.advance();updates++;if(world.tick%10===0)save()}
+  while(acc>=INTERVAL&&updates<8){acc-=INTERVAL;world.advance({readingStep:1/speed});updates++;if(world.tick%10===0)save()}
   if(updates&&now-lastUi>140){refresh(false);lastUi=now}
  }
  view.draw(world,now/1000,running?Math.min(1,acc/INTERVAL):1,selected);

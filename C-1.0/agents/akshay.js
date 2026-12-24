@@ -5,10 +5,35 @@ export default {
  sprite:{skin:"#c38b60",hair:"#39312c",shirt:"#a76b57",trim:"#e4b28d",pants:"#51474d",boots:"#403536",accessory:"scarf"},
  animation:{walk:4.7,idle:.7,talk:5.8,gesture:.8},
  preferences:{creativity:8,initiative:3,rest:10,social:4,fitness:2,practical:9},
+ initiative(o,h){
+   const fresh=o.self.lastCallEvent!==o.event.id;
+   if((o.world.damage||!o.world.power)&&fresh&&o.self.energy>40)return h.invite(!o.world.power?"outage":"damage","workshop",["hari"],1,"I spotted a detail worth checking before we replace the whole machine.");
+   if(o.world.food<4&&fresh&&h.chance(.5))return h.invite("shortage","kitchen",["giri"],1,"Can we avoid wasting what little food we have?");
+   if(o.self.socialNeed>76&&h.chance(.35))return h.invite("friendship","hall",["sugu"],1,"Come sit down for a minute.");
+   return null;
+ },
+ acceptInvite(o,h,i){
+   if(o.self.energy<45||o.self.hunger>76)return {response:"decline",reason:"I'd rather rest or eat"};
+   if(["sleep","eat"].includes(o.self.task))return {response:"defer",reason:"I'm not getting up just yet"};
+   if(["invention","damage","outage","help","shortage"].includes(i.topic))return {response:"accept",reason:"There might be a simpler solution"};
+   if(i.topic==="training")return {response:"decline",reason:"No thanks, I'm not exercising today"};
+   if(i.topic==="storm")return {response:"accept",reason:"I should check the latch"};
+   return h.chance(.4)?{response:"accept",reason:"Fine, but let's keep it short"}:{response:"decline",reason:"I'm comfortable here"};
+ },
+ interrupt(o,h){return o.event.id>0&&(!o.world.power||o.world.damage>1)&&o.self.energy>45&&o.self.task!=="sleep"&&o.self.task!=="repair";},
+ speakBid(o,h){
+   const c=o.conversation,last=c.messages.at(-1),n=c.messages.filter(x=>x.actor===this.id).length;
+   if(n>=2)return 0;
+   const technical=["invention","damage","outage","storm","shortage"].includes(c.topic);
+   return (last?.to===this.id?9:0)+(technical&&!n?6:0)+(h.chance(.3)?2:0)-(n?3:0);
+ },
  converse(o,h){
    const c=o.conversation,last=c.messages.at(-1),from=c.participants.find(p=>p.id===last?.actor)?.name?.split(" ")[0];
    const to=last?.actor,already=c.messages.some(x=>x.actor===this.id);
    const prefix=from?from+", ":"";
+   if(c.topic==="training")return {speech:"I'll watch. That counts as participating, right?",stance:"observe",to};
+   if(c.topic==="music")return {speech:"Something relaxing, please. No extra work.",stance:"agree",to};
+   if(c.topic==="friendship")return {speech:already?"Fine, I've talked enough. Time for the sofa.":prefix+"the best part of today is that nobody asked me to fix anything. Yet.",stance:already?"close":"observe",to};
    if(already)return {speech:prefix+"fine. As long as the plan doesn't involve twice as much work as necessary.",stance:"agree",to};
    switch(c.topic){
     case "storm":return {speech:prefix+(c.commitments.some(x=>x.type==="secure")?"the windows are covered; check the workshop relay before we invent anything else.":"the hall latch is the obvious weak point. I'll check it rather than build a new window."),stance:"challenge",to,type:c.commitments.some(x=>x.type==="secure")?"repair":"secure",target:"hall"};
