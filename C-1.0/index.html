@@ -30,7 +30,15 @@
          <div class="map-tools"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-reset" title="Fit castle to view" aria-label="Fit map">⛶</button></div>
          <div class="compass" aria-hidden="true">↑ N</div>
       </div>
+      <div id="startup" class="startup" role="status">Loading the castle…</div>
       <div class="event-strip"><div class="overline">CURRENT SITUATION</div><p id="event-text"></p><span id="event-kind"></span></div>
+    </section>
+    <section class="panel conversation">
+      <div class="section-head"><h2>Living conversations</h2><span id="meeting-status" class="secondary"></span></div>
+      <div id="meeting-topic" class="meeting-topic"></div>
+      <div id="meeting-people" class="meeting-people"></div>
+      <div id="meeting-messages" class="meeting-messages"></div>
+      <div id="meeting-commitments" class="meeting-commitments"></div>
     </section>
     <section class="panel chronicle">
       <div class="section-head"><div><h2>Castle chronicle</h2></div><label class="filter">Show <select id="filter"><option value="all">All activity</option><option value="dialogue">Conversations</option><option value="world">World events</option></select></label></div>
@@ -57,12 +65,12 @@
       <label for="hour-select">Time of day</label>
       <div class="ruler-select"><select id="hour-select"><option value="6">Dawn · 06:00</option><option value="12">Noon · 12:00</option><option value="18">Dusk · 18:00</option><option value="23">Night · 23:00</option></select><button id="set-hour">Set time</button></div>
       <details id="ai-config">
-        <summary>Decision engine <span id="engine-label">Rules</span></summary>
-        <p>Rules mode runs in the browser. Connect a trusted hosted service to enable cloud AI. The service receives character observations and memories.</p>
+        <summary>Decision engine <span id="engine-label">Browser society</span></summary>
+        <p>Browser society uses personality rules. Connect the included hosted Worker to enable LLM-generated conversations and selected decisions. The service receives fictional resident observations and memories.</p>
         <form id="cloud-form">
           <label for="endpoint">HTTPS inference endpoint</label>
           <input id="endpoint" type="url" placeholder="https://your-service.example/decide">
-          <label for="access-token">Access token (optional)</label>
+          <label for="access-token">Worker access token</label>
           <input id="access-token" type="password" autocomplete="off" placeholder="Session access token">
           <button class="primary wide" type="submit">Connect cloud AI</button>
           <button id="rules" type="button" class="wide">Use browser rules</button>
@@ -74,7 +82,12 @@
     </section>
   </aside>
 </main>
-<footer><span>BATTLEWORLD · Castle chronicle v2.0</span><span id="save-label">State saved on this browser</span></footer>
+<footer><span>BATTLEWORLD · Living society v3.0</span><span id="save-label">State saved on this browser</span></footer>
+<script>
+  if(location.protocol==="file:") document.getElementById("startup").textContent="Open this project through GitHub Pages or a local HTTP server, not directly as a file.";
+  window.addEventListener("error",e=>{const box=document.getElementById("startup");box.hidden=false;box.textContent="Simulation error: "+(e.message||"A script could not load. Check that all project files were uploaded.");},true);
+  window.addEventListener("unhandledrejection",e=>{const box=document.getElementById("startup");box.hidden=false;box.textContent="Simulation error: "+String(e.reason?.message||e.reason);});
+</script>
 <script type="module" src="./god.js"></script>
 </body>
 </html>

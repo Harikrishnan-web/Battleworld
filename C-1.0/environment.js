@@ -100,25 +100,29 @@ export function classify(text){
  return"custom";
 }
 const initialStats={hari:[79,51,75,35,55],jeeva:[92,37,83,82,45],akshay:[63,42,70,28,61],sugu:[85,49,87,45,52],giri:[85,47,89,46,68]};
-const VERSION=2, SAVE_KEY="battleworld.v2";
+const VERSION=3, SAVE_KEY="battleworld.v3";
 export const formatTime=t=>{const n=8*60+t;return "Day "+(1+Math.floor(n/1440))+" · "+String(Math.floor(n/60)%24).padStart(2,"0")+":"+String(n%60).padStart(2,"0")};
 export const roomName=(a)=>ROOM[roomAt(a.x,a.y)]?.name||"Passage";
 
+export const topicLabel=t=>({morning:"today's plans",storm:"the approaching storm",outage:"the power outage",shortage:"the food shortage",damage:"the damaged equipment",heat:"the heatwave",festival:"the festival",election:"royal succession",calm:"the return of clear skies",custom:"GOD's new situation",everyday:"castle life"}[t]||t);
+const goalLabel=(t,target)=>({secure:"Secure the windows",repair:"Restore the equipment",cook:"Prepare meals",harvest:"Gather produce",experiment:"Try a prototype",music:"Play music",read:"Study in the library",exercise:"Train",sleep:"Rest",eat:"Eat a meal",vote:"Choose a ruler",offer_help:"Help a resident",social:"Spend time with friends",joke:"Make friends laugh",speak:"Share an idea",request_help:"Ask for assistance",move:"Visit "+(ROOM[target]?.name||"the castle"),wait:"Observe surroundings"}[t]||t);
+const aSocial=o=>o.self.socialNeed>68&&o.self.energy>35&&o.self.hunger<72;
 export class World{
  constructor({random=Math.random}={}){
   this.random=random;this.tick=0;this.clockOffset=0;this.king="hari";this.sequence=0;this.event={id:0,kind:"calm",text:"A new day begins at the castle."};
   this.world={weather:"clear",power:true,food:24,produce:10,damage:0,secure:true,help:null};
-  this.log=[];this.residents={};this.election=null;this.brain=null;this.onBrainStatus=()=>{};this.pending=new Set();
+  this.log=[];this.residents={};this.election=null;this.brain=null;this.onBrainStatus=()=>{};this.pending=new Set();this.meeting=null;this.sessions=[];this.meetingSequence=0;this.nextMeeting=0;this.meetingPending=null;this.lastMeetingEvent=-1;this.encounters=[];this.pairCooldown={};
   PEOPLE.forEach((p,i)=>{
-   const point=nearest(ROOM[p.start],p.id,{x:ROOM[p.start].x+ROOM[p.start].w/2,y:ROOM[p.start].y+ROOM[p.start].h/2},Object.values(this.residents));
+   const point={x:30+i*2,y:20};
    const [energy,hunger,mood,fitness,knowledge]=initialStats[p.id];
-   this.residents[p.id]={id:p.id,...point,prevX:point.x,prevY:point.y,direction:"down",energy,hunger,mood,fitness,knowledge,activity:"Beginning the day",pose:"idle",reputation:50,trust:Object.fromEntries(PEOPLE.filter(q=>q.id!==p.id).map(q=>[q.id,50])),memory:[],handled:[],next:i*2,task:null,bubble:null,vote:null};
+   this.residents[p.id]={id:p.id,...point,prevX:point.x,prevY:point.y,direction:"down",energy,hunger,mood,fitness,knowledge,activity:"Beginning the day",intent:"Meet the other residents",socialNeed:35+i*5,meeting:null,pose:"idle",reputation:50,trust:Object.fromEntries(PEOPLE.filter(q=>q.id!==p.id).map(q=>[q.id,50])),memory:[],handled:[],next:i*2,task:null,bubble:null,vote:null};
   });
-  this.record("god","event","The gates open. Harikrishnan receives the crown.",null);
+  this.record("god","event","The gates open. Harikrishnan receives the crown.",null,true);
+  this.startMeeting("morning",true);
  }
- record(actor,type,text,place=null,all=false){
+ record(actor,type,text,place=null,all=false,meta={}){
   const owner=this.residents[actor],loc=owner?{x:owner.x,y:owner.y}:place;
-  const entry={tick:this.tick,time:this.timeLabel(),actor,type,text:String(text).slice(0,220),room:loc?roomAt(loc.x,loc.y):null,event:this.event.id};
+  const entry={tick:this.tick,time:this.timeLabel(),actor,type,text:String(text).slice(0,220),room:loc?roomAt(loc.x,loc.y):null,event:this.event.id,...meta};
   this.log.push(entry);if(this.log.length>280)this.log.shift();
   for(const a of Object.values(this.residents))if(all||a.id===actor||(loc&&participant(a,loc))){
    a.memory.push({...entry});if(a.memory.length>45)a.memory.shift();
@@ -129,7 +133,7 @@ export class World{
   text=String(text).trim().slice(0,400);if(!preset&&!text)throw Error("Enter a situation.");
   const kind=preset&&EVENTS[preset]?preset:classify(text),e=EVENTS[kind];
   if(!text)text=e.text;
-  this.event={id:++this.sequence,kind,text};
+  this.endMeeting(false);this.encounters=[];this.event={id:++this.sequence,kind,text};
   if(e){const patch={...e.patch};if(patch.damage!==undefined)patch.damage=Math.max(this.world.damage,patch.damage);if(patch.food!==undefined)patch.food=Math.min(this.world.food,patch.food);if(patch.produce!==undefined)patch.produce=Math.min(this.world.produce,patch.produce);Object.assign(this.world,patch);}
   if(kind==="election"){
    this.election={id:this.sequence,votes:{},started:this.tick};for(const a of Object.values(this.residents))a.vote=null;
@@ -140,6 +144,7 @@ export class World{
    a.task=null;a.pose="idle";a.next=this.tick+1+i*2;
    a.activity="Observes new circumstances";
   }
+  this.startMeeting(kind,true);
   return kind;
  }
  timeLabel(){return formatTime(this.tick+this.clockOffset)}
@@ -147,10 +152,10 @@ export class World{
  decree(id){if(!BY_ID[id])return false;this.king=id;this.election=null;for(const a of Object.values(this.residents))a.vote=null;this.record("god","crown",BY_ID[id].name+" receives the crown by decree.",null,true);return true}
  view(id){
   const a=this.residents[id];
-  return {self:{id,room:roomAt(a.x,a.y),energy:a.energy,hunger:a.hunger,mood:a.mood,fitness:a.fitness,knowledge:a.knowledge,trust:{...a.trust},memory:a.memory.slice(-10),handled:[...a.handled],vote:a.vote},
+  return {self:{id,room:roomAt(a.x,a.y),energy:a.energy,hunger:a.hunger,mood:a.mood,socialNeed:a.socialNeed,fitness:a.fitness,knowledge:a.knowledge,trust:{...a.trust},memory:a.memory.slice(-10),handled:[...a.handled],vote:a.vote},
    tick:this.tick,world:{...this.world},king:this.king,event:{...this.event},election:this.election?{id:this.election.id,votes:{...this.election.votes}}:null,
    nearby:Object.values(this.residents).filter(b=>b.id!==id&&participant(a,b)).map(b=>({id:b.id,name:BY_ID[b.id].name,activity:b.activity,mood:b.mood})),
-   residents:PEOPLE.map(p=>({id:p.id,name:p.name,reputation:this.residents[p.id].reputation})),rooms:ROOMS.filter(r=>!r.owner||r.owner===id).map(r=>({id:r.id,name:r.name})),time:this.timeLabel()};
+   residents:PEOPLE.map(p=>({id:p.id,name:p.name,reputation:this.residents[p.id].reputation})),rooms:ROOMS.filter(r=>!r.owner||r.owner===id).map(r=>({id:r.id,name:r.name})),time:this.timeLabel(),conversation:this.meeting&&a.meeting===this.meeting.id?this.meetingView():null};
  }
  helpers(o){
   return {chance:n=>this.random()<n,pick:xs=>{
@@ -175,6 +180,9 @@ export class World{
    const reply=p.id==="giri"?"Let's look at the practical side of that.":p.id==="akshay"?"There's probably a simpler option.":p.id==="sugu"?"That sounds positively fin-tastic.":p.id==="jeeva"?"I hear you.":"Let's work through that idea together.";
    return h.talk(reply);
   }
+  if(aSocial(o)&&!this.meeting&&this.tick>=this.nextMeeting){
+   if(this.startMeeting(this.meetingTopic(),false,id))return null;
+  }
   return p.decide(o,h);
  }
  normalize(id,d){
@@ -190,7 +198,7 @@ export class World{
  }
  plan(id,raw){
   const a=this.residents[id],d=this.normalize(id,raw);
-  if(!a||a.task)return false;
+  if(!a||a.task||!raw||a.meeting)return false;
   let target=null,path=[];
   if(ROOM[d.target]&&!["vote","speak","wait","request_help"].includes(d.type)){
    const r=ROOM[d.target],obj=r.items.find(f=>f.kind===actionObject[d.type]);
@@ -199,13 +207,14 @@ export class World{
    if(!target||(path=pathfind(a,target,id))===null){a.next=this.tick+3;a.activity="Cannot reach destination";return false}
   }
   a.task={...d,path,stage:path.length?"travel":"work",remaining:duration[d.type]||4,started:false};
+  a.intent=goalLabel(d.type,d.target);
   a.pose=path.length?"walk":"idle";
   a.activity=path.length?"Walking to "+ROOM[d.target].name:"Preparing";
   return true;
  }
- speak(a,text,type="speak"){
+ speak(a,text,type="speak",meta={}){
   if(!text)return;
-  a.bubble={text,until:this.tick+13};this.record(a.id,type,text);
+  a.bubble={text,until:this.tick+13};this.record(a.id,type,text,null,false,meta);
  }
  startAction(a){
   const t=a.task;t.started=true;
@@ -232,7 +241,7 @@ export class World{
    case "experiment":if(this.random()<.26){w.damage=Math.min(5,w.damage+1);a.mood=clamp(a.mood-8);a.reputation=clamp(a.reputation-2);note("incident","An experiment misfired and damaged equipment.");w.help={from:a.id,room:"workshop",reason:"Failed experiment"};this.speak(a,"That didn't go as planned. Can someone help me?","speak");}else{a.knowledge=clamp(a.knowledge+2);a.reputation=clamp(a.reputation+1);a.mood=clamp(a.mood+4);note("action","Completed a useful prototype.")}break;
    case "harvest":w.produce=Math.min(30,w.produce+4);a.energy=clamp(a.energy-5);note("world","Harvested four units of produce.");break;
    case "cook":if(w.produce>=2){w.produce-=2;w.food=Math.min(40,w.food+5);a.reputation=clamp(a.reputation+2);note("world","Prepared five meals.")}else note("action","Not enough produce to cook.");break;
-   case "social":for(const b of Object.values(this.residents))if(b.id!==a.id&&participant(a,b)){a.trust[b.id]=clamp(a.trust[b.id]+1);b.trust[a.id]=clamp(b.trust[a.id]+1);a.mood=clamp(a.mood+2)}break;
+   case "social":a.socialNeed=clamp(a.socialNeed-12);for(const b of Object.values(this.residents))if(b.id!==a.id&&participant(a,b)){a.trust[b.id]=clamp(a.trust[b.id]+1);b.trust[a.id]=clamp(b.trust[a.id]+1);a.mood=clamp(a.mood+2)}break;
    case "request_help":{const r=roomAt(a.x,a.y);if(r&&!ROOM[r].owner){w.help={from:a.id,room:r,reason:"Requested assistance"};note("action","Requested assistance in "+ROOM[r].name+".")}break;}
    case "offer_help":{const asker=w.help&&this.residents[w.help.from];if(asker&&participant(a,asker)){asker.trust[a.id]=clamp(asker.trust[a.id]+4);asker.mood=clamp(asker.mood+4);w.help=null;note("action","Helped "+BY_ID[asker.id].name+".")}else for(const b of Object.values(this.residents))if(b.id!==a.id&&participant(a,b)){b.trust[a.id]=clamp(b.trust[a.id]+2);b.mood=clamp(b.mood+2)}break;}
    case "vote":this.castVote(a.id,t.target);break;
@@ -257,28 +266,182 @@ export class World{
   }else this.record("world","crown","The election is tied. The current ruler remains.",null,true);
   this.election=null;
  }
- setBrain(brain){this.brain=brain;this.pending.clear()}
+
+
+ updateEncounters(){
+  // Residents notice and respond to a nearby peer while pursuing everyday goals.
+  for(const e of this.encounters){
+   if(e.replied||this.tick<e.next)continue;
+   const a=this.residents[e.to],b=this.residents[e.from];
+   e.replied=true;
+   if(a.meeting||b.meeting||!participant(a,b)||a.pose==="sleep"||a.pose==="walk")continue;
+   const replies={
+    hari:["Good point. I'll keep that in mind.","That's worth testing, but let's start small."],
+    jeeva:["I hear you.","Good. Keep going."],
+    akshay:["That's the efficient way to do it.","Fine, but let's not overcomplicate it."],
+    sugu:["Now that's thinking with your fins.","Smart move. A shark would approve."],
+    giri:["One step at a time. That works.","I agree. We can make that work."]
+   };
+   const line=BY_ID[b.id].short+", "+replies[a.id][Math.floor(this.random()*2)];
+   this.speak(a,line,"speak",{to:b.id,encounter:e.id,stance:"agree",source:"rules"});
+   a.trust[b.id]=clamp(a.trust[b.id]+2);b.trust[a.id]=clamp(b.trust[a.id]+2);
+   a.socialNeed=clamp(a.socialNeed-10);b.socialNeed=clamp(b.socialNeed-10);
+  }
+  this.encounters=this.encounters.filter(e=>!e.replied&&this.tick-e.next<30);
+  if(this.tick%12!==0||this.encounters.length)return;
+  const people=Object.values(this.residents).filter(a=>!a.meeting&&a.pose!=="sleep"&&a.pose!=="walk"&&!a.bubble);
+  for(const a of people)for(const b of people){
+   if(a.id===b.id||!participant(a,b)||a.socialNeed<20)continue;
+   const pair=[a.id,b.id].sort().join(":");
+   if((this.pairCooldown[pair]??-90)+90>this.tick)continue;
+   const observation=({repair:"The repairs are taking time. Let's keep the work manageable.",exercise:"Consistency beats rushing.",cook:"Food is important. Let's save enough for later.",experiment:"One small test before a big change.",music:"A quiet moment helps."})[b.task?.type]||"How is your day going?";
+   const open=a.id==="sugu"?"A shark always checks on its school. How are you?":a.id==="jeeva"?"Doing okay?":a.id==="akshay"?"Found a shortcut yet?":a.id==="giri"?"How are things on your side?":observation;
+   const id="encounter-"+this.tick+"-"+a.id;
+   this.speak(a,BY_ID[b.id].short+", "+open,"speak",{to:b.id,encounter:id,stance:"observe",source:"rules"});
+   this.pairCooldown[pair]=this.tick;this.encounters.push({id,from:a.id,to:b.id,next:this.tick+7,replied:false});return;
+  }
+ }
+
+ meetingTopic(){
+  const w=this.world;
+  if(w.weather==="storm"&&!w.secure)return "storm";
+  if(!w.power)return "outage";
+  if(w.damage>0)return "damage";
+  if(w.food<6)return "shortage";
+  if(this.election)return "election";
+  if(w.weather==="heat")return "heat";
+  return "everyday";
+ }
+ meetingView(){
+  const m=this.meeting;
+  if(!m)return null;
+  return {topic:m.topic,eventText:m.eventText,participants:m.participants.map(id=>({id,name:BY_ID[id].name})),messages:m.messages.slice(-8),commitments:m.commitments.slice(),turn:m.turn};
+ }
+ startMeeting(topic,urgent=false,host=null){
+  if(this.meeting)return false;
+  const residents=Object.values(this.residents);
+  const eligible=residents.filter(a=>urgent||(a.energy>27&&a.hunger<82&&(!a.task||["move","social","speak","joke","wait","read"].includes(a.task.type))));
+  if(eligible.length<2)return false;
+  if(!urgent){
+   eligible.sort((a,b)=>(b.socialNeed+(b.id===host?100:0))-(a.socialNeed+(a.id===host?100:0)));
+   // Conversations can be private groups rather than every resident moving in lockstep.
+   eligible.splice(topic==="everyday"?3:5);
+  }
+  const ids=eligible.map(a=>a.id);
+  if(ids.includes(host)){ids.splice(ids.indexOf(host),1);ids.unshift(host)}
+  else if(ids.includes(this.king)){ids.splice(ids.indexOf(this.king),1);ids.unshift(this.king)}
+  const m={id:++this.meetingSequence,topic,eventText:this.event.text,participants:ids,phase:"gathering",started:this.tick,next:this.tick+2,turn:0,messages:[],commitments:[],maxTurns:ids.length+2};
+  this.meeting=m;this.lastMeetingEvent=this.event.id;
+  ids.forEach((id,i)=>{
+   const a=this.residents[id],point={x:30+i*2,y:20},path=pathfind(a,point,id);
+   if(path===null){m.participants=m.participants.filter(x=>x!==id);return}
+   a.meeting=m.id;a.task=path.length?{type:"move",target:"hall",speech:"",path,remaining:1,started:false}:null;
+   a.intent="Discuss "+topicLabel(topic);a.activity=path.length?"Heading to the council":"Waiting for the others";a.pose=path.length?"walk":"idle";
+  });
+  this.record("world","meeting","Residents gather to discuss "+topicLabel(topic)+".",{x:34,y:20});
+  if(m.participants.length<2){this.endMeeting(false);return false}
+  return true;
+ }
+ updateMeeting(){
+  const m=this.meeting;if(!m)return;
+  if(m.phase==="gathering"){
+   const present=m.participants.filter(id=>{const a=this.residents[id];return !a.task&&roomAt(a.x,a.y)==="hall"});
+   if(present.length===m.participants.length||(this.tick-m.started>85&&present.length>=2)){
+    for(const id of m.participants.filter(x=>!present.includes(x))){const a=this.residents[id];a.meeting=null;a.next=this.tick+1}
+    m.participants=present;m.maxTurns=present.length+2;m.phase="talking";m.next=this.tick+2;
+   }else if(this.tick-m.started>100)this.endMeeting(false);
+   return;
+  }
+  if(this.meetingPending||this.tick<m.next)return;
+  const exhausted=m.participants.filter(id=>this.residents[id].energy<12||this.residents[id].hunger>97);
+  if(exhausted.length){this.endMeeting();return;}
+  if(m.turn>=m.maxTurns){this.endMeeting();return}
+  // All members speak once before any member takes a second turn.
+  const last=m.messages.at(-1),unused=m.participants.filter(id=>!m.messages.some(entry=>entry.actor===id));
+  let id=unused.includes(last?.to)?last.to:unused[0];
+  if(!id)id=m.participants.filter(id=>id!==last?.actor&&id!=="jeeva"&&!m.dispatched?.includes(id)).sort((a,b)=>m.messages.filter(x=>x.actor===a).length-m.messages.filter(x=>x.actor===b).length)[0]||m.participants[0];
+  const a=this.residents[id],o=this.view(id),h=this.helpers(o),profile=BY_ID[id];
+  a.activity="Considering a response";a.pose="think";a.intent="Respond to "+(last?BY_ID[last.actor].short:topicLabel(m.topic));
+  const local=()=>profile.converse(o,h);
+  if(!this.brain){this.applyTurn(m,id,local(),"rules");return}
+  const brain=this.brain,stamp={meeting:m.id,turn:m.turn};
+  this.meetingPending=stamp;
+  brain.converse(profile,o).then(d=>{
+   if(this.meeting===m&&this.meetingPending===stamp&&this.brain===brain){this.applyTurn(m,id,d,"cloud");this.onBrainStatus("Cloud AI connected")}
+  }).catch(e=>{
+   if(this.meeting===m&&this.meetingPending===stamp&&this.brain===brain){this.brain=null;this.onBrainStatus("Cloud unavailable — using browser rules: "+e.message);this.applyTurn(m,id,local(),"rules")}
+  }).finally(()=>{if(this.meetingPending===stamp)this.meetingPending=null});
+ }
+ applyTurn(m,id,raw,source){
+  if(this.meeting!==m)return;
+  const a=this.residents[id],previous=m.messages.at(-1);
+  const r=raw||{},to=m.participants.includes(r.to)&&r.to!==id?r.to:previous?.actor!==id?previous?.actor:null;
+  const speech=typeof r.speech==="string"?r.speech.trim().slice(0,220):"";
+  const stance=["agree","challenge","joke","offer","observe","listen"].includes(r.stance)?r.stance:"observe";
+  const proposed=this.normalize(id,r.action||r);
+  const useful=["secure","repair","harvest","cook","exercise","read","music","experiment","offer_help","vote","sleep","eat"];
+  const action=useful.includes(proposed.type)?{type:proposed.type,target:proposed.target,speech:""}:null;
+  const commitment=action&&!m.commitments.some(c=>c.actor===id)&&(!["secure","cook","harvest"].includes(action.type)||!m.commitments.some(c=>c.type===action.type));
+  if(commitment)m.commitments.push({actor:id,...action});
+  const msg={actor:id,to:to||null,text:speech,stance,tick:this.tick,source};
+  m.messages.push(msg);
+  if(speech)this.speak(a,speech,stance==="joke"?"joke":"speak",{to:msg.to,meeting:m.id,stance,source});
+  a.activity=speech?"Speaking to "+(to?BY_ID[to].short:"the council"):"Listening";
+  a.pose=speech?"talk":"idle";
+  for(const other of m.participants.filter(x=>x!==id&&!m.dispatched?.includes(x))){
+   const b=this.residents[other];b.socialNeed=clamp(b.socialNeed-9);
+   if(!speech)continue;
+   const delta=stance==="joke"?3:stance==="challenge"&&other===to?-1:stance==="agree"&&other===to?3:stance==="offer"?2:1;
+   b.trust[id]=clamp(b.trust[id]+delta);
+   if(other===to)a.trust[other]=clamp(a.trust[other]+(stance==="challenge"?-1:2));
+   if(stance==="joke"){b.mood=clamp(b.mood+4);b.reactionUntil=this.tick+5;this.record(other,"reaction",BY_ID[other].short+" laughs at "+BY_ID[id].short+"'s joke.",null,false,{meeting:m.id})}
+  }
+  a.socialNeed=clamp(a.socialNeed-15);m.turn++;m.next=this.tick+10;
+  // A safety promise may take priority over talking. Jeeva can secure the hall
+  // while the other residents continue the conversation.
+  if(commitment&&action.type==="secure"&&!this.world.secure){
+   a.meeting=null;this.plan(id,action);m.dispatched=(m.dispatched||[]).concat(id);
+   this.record(id,"commitment",BY_ID[id].short+" leaves to secure the windows.",null,false,{meeting:m.id});
+  }
+ }
+ endMeeting(execute=true){
+  const m=this.meeting;if(!m)return;
+  this.meeting=null;this.meetingPending=null;
+  const complete={...m,phase:execute?"finished":"interrupted",ended:this.tick};this.sessions.push(complete);this.sessions=this.sessions.slice(-24);
+  this.nextMeeting=this.tick+(execute?95:35);
+  for(const id of m.participants){
+   const a=this.residents[id];if(a.meeting!==m.id)continue;
+   a.meeting=null;a.task=null;a.pose="idle";a.next=this.tick+1;
+   const task=execute&&m.commitments.find(c=>c.actor===id);
+   if(task){this.plan(id,task);this.record(id,"commitment",BY_ID[id].short+" follows through: "+goalLabel(task.type,task.target)+".",null,false,{meeting:m.id})}
+   else{a.activity="Leaving the discussion";a.intent="Choose the next activity";}
+  }
+  this.record("world","meeting",execute?"Council ends; residents return to their own lives.":"The discussion is interrupted.",{x:34,y:20});
+ }
+
+ setBrain(brain){this.brain=brain;this.pending.clear();this.meetingPending=null}
  decide(a){
   if(!this.brain){this.plan(a.id,this.ruleDecision(a.id));return}
   if(this.pending.has(a.id))return;
   const important=a.lastCloudEvent!==this.event.id||!!this.election||((a.lastCloudTick??-100)+60<=this.tick&&this.random()<.5);
   if(!important||a.hunger>80||a.energy<20){this.plan(a.id,this.ruleDecision(a.id));return}
-  if(this.pending.size>=1){a.next=this.tick+2;return}
+  if(this.pending.size>=1||this.meeting){this.plan(a.id,this.ruleDecision(a.id));return}
   a.lastCloudEvent=this.event.id;a.lastCloudTick=this.tick;
   const stamp=this.event.id,brain=this.brain;
   this.pending.add(a.id);a.activity="Considering the situation";
   brain.decide(BY_ID[a.id],this.view(a.id)).then(d=>{
-   if(this.brain===brain&&this.event.id===stamp&&!a.task){this.plan(a.id,d);this.onBrainStatus("Cloud AI connected")}
+   if(this.brain===brain&&this.event.id===stamp&&!a.task&&!a.meeting){this.plan(a.id,d);this.onBrainStatus("Cloud AI connected")}
   }).catch(e=>{
    if(this.brain===brain){this.brain=null;this.onBrainStatus("Cloud unavailable — rules mode: "+e.message);this.record("world","system","Cloud inference unavailable; switched to rules-based decisions.",null,true)}
   }).finally(()=>this.pending.delete(a.id));
  }
  advance(){
   this.tick++;
-  if(this.world.weather==="storm"&&!this.world.secure&&this.tick%24===0){this.world.damage=Math.min(5,this.world.damage+1);if(this.world.damage>=3)this.world.power=false;this.record("world","incident","Stormwater damages unsecured equipment.",null,true)}
-  if(this.election&&this.tick-this.election.started>100)this.resolveElection();
+  if(this.world.weather==="storm"&&!this.world.secure&&this.tick%70===0){this.world.damage=Math.min(5,this.world.damage+1);if(this.world.damage>=3)this.world.power=false;this.record("world","incident","Stormwater damages unsecured equipment.",null,true)}
+  if(this.election&&this.tick-this.election.started>220)this.resolveElection();
   for(const a of Object.values(this.residents)){
    a.prevX=a.x;a.prevY=a.y;
+   a.socialNeed=clamp(a.socialNeed+.17);
    a.hunger=clamp(a.hunger+.25);a.energy=clamp(a.energy-(this.world.weather==="heat"?.14:.06));
    if(a.hunger>85)a.mood=clamp(a.mood-.12);
    if(a.bubble&&a.bubble.until<this.tick)a.bubble=null;
@@ -292,14 +455,16 @@ export class World{
      t.remaining--;
      if(t.remaining<=0)this.finish(a,t);
     }
-   }else if(a.next<=this.tick)this.decide(a);
+   }else if(a.meeting){a.activity="Listening in the great hall";a.pose="idle";}else if(a.next<=this.tick)this.decide(a);
   }
+  this.updateMeeting();this.updateEncounters();
+  if(!this.meeting&&this.tick>=this.nextMeeting&&this.tick%15===0)this.startMeeting(this.meetingTopic());
  }
- snapshot(){return {version:VERSION,tick:this.tick,clockOffset:this.clockOffset,king:this.king,sequence:this.sequence,event:this.event,world:this.world,log:this.log,residents:this.residents,election:this.election}}
+ snapshot(){return {version:VERSION,tick:this.tick,clockOffset:this.clockOffset,king:this.king,sequence:this.sequence,event:this.event,world:this.world,log:this.log,residents:this.residents,election:this.election,meeting:this.meeting,sessions:this.sessions,meetingSequence:this.meetingSequence,nextMeeting:this.nextMeeting,lastMeetingEvent:this.lastMeetingEvent,encounters:this.encounters,pairCooldown:this.pairCooldown}}
  serialize(){return JSON.stringify(this.snapshot())}
  static restore(raw,opts){
   const s=typeof raw==="string"?JSON.parse(raw):raw;if(s?.version!==VERSION||!BY_ID[s.king]||!Number.isFinite(s.tick)||!s.world||!s.event||!Array.isArray(s.log)||!PEOPLE.every(p=>s.residents?.[p.id]&&walkable(s.residents[p.id].x,s.residents[p.id].y,p.id)))throw Error("Incompatible or invalid save.");
-  const w=new World(opts);for(const k of ["tick","king","sequence","event","world","log","residents","election"])w[k]=structuredClone(s[k]);w.clockOffset=Number.isFinite(s.clockOffset)?s.clockOffset:0;
+  const w=new World(opts);for(const k of ["tick","king","sequence","event","world","log","residents","election","meeting","sessions","meetingSequence","nextMeeting","lastMeetingEvent","encounters","pairCooldown"])w[k]=structuredClone(s[k]);w.clockOffset=Number.isFinite(s.clockOffset)?s.clockOffset:0;
   for(const a of Object.values(w.residents)){a.prevX=a.x;a.prevY=a.y; if(!Array.isArray(a.memory)||!a.trust)throw Error("Invalid resident state.");}
   return w;
  }
@@ -313,11 +478,13 @@ export class CloudBrain{
   const parsed=new URL(url);if(parsed.protocol!=="https:")throw Error("Use an HTTPS endpoint.");
   this.url=parsed.href;this.token=token;
  }
- async decide(profile,observation){
+ async converse(profile,observation){return this.request(profile,observation,"conversation")}
+ async decide(profile,observation){return this.request(profile,observation,"action")}
+ async request(profile,observation,purpose){
   const headers={"Content-Type":"application/json"};if(this.token)headers.Authorization="Bearer "+this.token;
-  const res=await fetch(this.url,{method:"POST",headers,body:JSON.stringify({agent:{id:profile.id,name:profile.name,personality:profile.personality},observation,allowedActions:[...ACTIONS]}),signal:AbortSignal.timeout(25000)});
+  const res=await fetch(this.url,{method:"POST",headers,body:JSON.stringify({purpose,agent:{id:profile.id,name:profile.name,personality:profile.personality},observation,allowedActions:[...ACTIONS]}),signal:AbortSignal.timeout(12000)});
   if(!res.ok)throw Error("HTTP "+res.status);
-  const data=await res.json();if(!ACTIONS.has(data?.type)||typeof data.target!=="string"||typeof data.speech!=="string")throw Error("Invalid action JSON");
+  const data=await res.json();if(!ACTIONS.has(data?.type)||typeof data.target!=="string"||typeof data.speech!=="string"||(purpose==="conversation"&&(!["agree","challenge","joke","offer","observe","listen"].includes(data.stance)||typeof data.to!=="string")))throw Error("Invalid action JSON");
   return data;
  }
 }

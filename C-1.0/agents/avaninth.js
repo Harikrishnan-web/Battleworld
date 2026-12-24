@@ -5,6 +5,26 @@ export default {
  sprite:{skin:"#bd845c",hair:"#302723",shirt:"#397eaa",trim:"#a2deee",pants:"#344c70",boots:"#2b3444",accessory:"shark"},
  animation:{walk:7,idle:2.3,talk:8.8,gesture:1.9},
  preferences:{creativity:9,initiative:7,rest:4,social:10,fitness:5,practical:6},
+ converse(o,h){
+   const c=o.conversation,last=c.messages.at(-1),to=last?.actor;
+   const name=c.participants.find(p=>p.id===to)?.name?.split(" ")[0];
+   const p=name?name+", ":"";
+   const choices={
+    storm:["are we building a castle or an aquarium? I'll help before the sharks move in.","even a shark would ask for an umbrella. Let's keep everybody dry."],
+    outage:["we've gone deep-sea mode. Good thing sharks don't need a lamp!","this is a blackout, not a submarine tour. Let's fix it."],
+    shortage:["this isn't just a food shortage, it's a fin-ancial crisis. I'll help gather supplies.","a school of sharks would call this a very disappointing lunch."],
+    damage:["that repair is looking jaws-droppingly complicated. Let's not make it a sequel.","that's a pretty big bite out of our equipment budget!"],
+    election:["the only party I represent is the shark party. But seriously, vote for a good listener.","if the crown had fins, I'd be an excellent candidate."],
+    heat:["a heatwave? I'm starting to miss the ocean.","our castle has become a shark-sized oven. Time to cool off."],
+    festival:["finally, a school of party fish! Giri, I expect a live performance.","I promise the shark jokes will be off the scales tonight."],
+    custom:["whatever GOD sends us, a shark would call it a change of current. We'll figure it out."],
+    everyday:["a clever shark always has a backup fin. Hari, maybe test your invention in small doses.","Akshay has invented the land-shark technique: float on the sofa.","I support the plan, as long as it doesn't turn into another jaws-dropping disaster."],
+    morning:["a clever shark always has a backup fin. Hari, maybe test your invention in small doses.","Akshay has invented the land-shark technique: float on the sofa."]
+   };
+   const text=p+h.pick(choices[c.topic]||choices.everyday);
+   const action=c.topic==="election"?h.vote(o,{giri:4,jeeva:3}):c.topic==="shortage"?{type:"harvest",target:"garden"}:["damage","outage"].includes(c.topic)?{type:"repair",target:"workshop"}:{};
+   return {...action,speech:text,stance:"joke",to};
+ },
  decide(o,h){
    if(h.election(o))return h.vote(o,{giri:4,jeeva:3,hari:2});
    if(o.self.hunger>70&&o.world.food>0)return h.go("eat","kitchen","Even sharks need breakfast.");

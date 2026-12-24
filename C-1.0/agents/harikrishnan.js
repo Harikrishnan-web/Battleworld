@@ -5,6 +5,22 @@ export default {
  sprite:{skin:"#d8a170",hair:"#38251f",shirt:"#944951",trim:"#f1ca72",pants:"#4a3946",boots:"#322c2d",accessory:"cloak"},
  animation:{walk:6,idle:1.4,talk:7,gesture:1.2},
  preferences:{creativity:10,initiative:9,rest:2,social:8,fitness:4,practical:7},
+ converse(o,h){
+   const c=o.conversation, last=c.messages.at(-1), own=c.messages.filter(m=>m.actor===this.id).length;
+   const from=c.participants.find(p=>p.id===last?.actor)?.name?.split(" ")[0];
+   const opening=from?from+", ":"";
+   if(own&&c.commitments.length)return {speech:opening+"we have "+c.commitments.length+" jobs agreed. I'll support the plan rather than start another invention.",stance:"agree",to:last?.actor};
+   switch(c.topic){
+    case "storm":return {speech:opening+"let's close the windows before the rain gets in. If the relay fails, I can look at the workshop.",stance:"offer",to:"jeeva",type:"repair",target:"workshop"};
+    case "damage":case "outage":return {speech:opening+"I could redesign the relay, but Akshay, what detail should I check first?",stance:"observe",to:"akshay",type:"repair",target:"workshop"};
+    case "shortage":return {speech:"We have "+o.world.food+" meals and "+o.world.produce+" produce. Could we split cooking and growing food?",stance:"offer",to:"giri",type:"cook",target:"kitchen"};
+    case "election":return {...h.vote(o,{giri:8,jeeva:4}),speech:"The crown should belong to someone who earns people's trust. I want to hear your views.",stance:"observe",to:"giri"};
+    case "custom":return {speech:"GOD's situation is unexpected. What can we actually change, and what must we live with?",stance:"observe",to:"giri"};
+    case "festival":return {speech:"Can we make the hall into a place for everyone to celebrate? Giri, would you play something?",stance:"offer",to:"giri"};
+    case "heat":return {speech:"Let's avoid the hottest rooms and keep food and water supplies protected.",stance:"offer",to:"jeeva"};
+    default:return {speech:opening+(last?"that gives me an idea. ":"Good morning, everyone. ")+h.pick(["I want to test a small invention in the workshop; Akshay, will you check my plan?","I'd like to build something useful today. What problem should we tackle first?","Let's improve the castle. But I'd rather have a second opinion before I start."]),stance:"offer",to:"akshay",type:"experiment",target:"workshop"};
+   }
+ },
  decide(o,h){
    if(h.election(o))return h.vote(o,{giri:8,jeeva:4,hari:0});
    if(o.self.hunger>72&&o.world.food>0)return h.go("eat","kitchen","I need food before another experiment.");

@@ -1,14 +1,14 @@
-import {World,CloudBrain,CanvasView,PEOPLE,BY_ID,ROOM,EVENTS,roomName,formatTime,drawSprite} from "./environment.js";
+import {World,CloudBrain,CanvasView,PEOPLE,BY_ID,ROOM,EVENTS,roomName,formatTime,drawSprite,topicLabel} from "./environment.js";
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
 let world=World.load(),selected="hari",running=true,speed=1,acc=0,last=0,lastUi=0;
-const INTERVAL=520,view=new CanvasView($("castle"),selectResident);
+const INTERVAL=240,view=new CanvasView($("castle"),selectResident);
 const profileNodes={};
-let brainMode="Rules",lastLogFilter="",lastLogSignature="";
+let brainMode="Browser society",lastLogFilter="",lastLogSignature="";
 const notice=text=>{$("notice").textContent=text};
 function selectResident(id){if(!BY_ID[id])return;selected=id;refresh(true)}
 function hookWorld(){
- world.onBrainStatus=text=>{brainMode=world.brain?"Cloud AI":"Rules";$("engine-label").textContent=brainMode;notice(text);refresh(true)};
+ world.onBrainStatus=text=>{brainMode=world.brain?"Cloud AI":"Browser society";$("engine-label").textContent=brainMode;notice(text);refresh(true)};
 }
 hookWorld();
 for(const p of PEOPLE){
@@ -39,14 +39,14 @@ $("cloud-form").onsubmit=e=>{
  e.preventDefault();try{
   const url=$("endpoint").value.trim(),secret=$("access-token").value;
   if(!url)throw Error("Enter a hosted HTTPS inference endpoint.");
-  world.setBrain(new CloudBrain(url,secret));$("access-token").value="";brainMode="Cloud AI";$("engine-label").textContent=brainMode;notice("Cloud AI enabled. Only a trusted endpoint should receive resident observations.");
+  world.setBrain(new CloudBrain(url,secret));$("access-token").value="";brainMode="Cloud · connecting";$("engine-label").textContent=brainMode;notice("Cloud AI configured; first response will verify connectivity. Only a trusted endpoint should receive resident observations.");
  }catch(e){notice(e.message)}
 };
-$("rules").onclick=()=>{world.setBrain(null);brainMode="Rules";$("engine-label").textContent=brainMode;notice("Browser rules mode active.")};
+$("rules").onclick=()=>{world.setBrain(null);brainMode="Browser society";$("engine-label").textContent=brainMode;notice("Browser rules mode active.")};
 $("export").onclick=()=>{
  const url=URL.createObjectURL(new Blob([JSON.stringify(world.snapshot(),null,2)],{type:"application/json"})),a=el("a");a.href=url;a.download="battleworld-save.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 };
-$("reset").onclick=()=>{if(confirm("Reset the castle, all activities and memories?")){world.setBrain(null);world=new World();hookWorld();selected="hari";running=true;brainMode="Rules";$("engine-label").textContent=brainMode;acc=0;view.reset();notice("A new castle has begun.");refresh(true);save()}};
+$("reset").onclick=()=>{if(confirm("Reset the castle, all activities and memories?")){world.setBrain(null);world=new World();hookWorld();selected="hari";running=true;brainMode="Browser society";$("engine-label").textContent=brainMode;acc=0;view.reset();notice("A new castle has begun.");refresh(true);save()}};
 function save(){$("save-label").textContent=world.save()?"State saved on this browser":"Storage unavailable · export state to keep it"}
 function meter(root,label,val,modifier=""){
  const row=el("div","meter-line");row.append(el("span","",label),el("span","",Math.round(val)+"%"));
@@ -60,7 +60,8 @@ function renderResidents(){
  }
  const a=world.residents[selected],p=BY_ID[selected],root=$("inspector"),scroll=root.scrollTop;root.replaceChildren();
  root.append(el("h3","",p.name+(world.king===p.id?" · King":"")),el("p","",p.personality));
- meter(root,"Energy",a.energy);meter(root,"Hunger",a.hunger,"hunger");meter(root,"Mood",a.mood,"mood");meter(root,"Fitness",a.fitness);meter(root,"Knowledge",a.knowledge);
+ root.append(el("div","intent","Goal: "+a.intent));
+ meter(root,"Social need",a.socialNeed,"hunger");meter(root,"Energy",a.energy);meter(root,"Hunger",a.hunger,"hunger");meter(root,"Mood",a.mood,"mood");meter(root,"Fitness",a.fitness);meter(root,"Knowledge",a.knowledge);
  root.append(el("div","mem-title","Relationships"));
  for(const q of PEOPLE.filter(q=>q.id!==a.id))root.append(el("div","relation",q.short+" · trust "+Math.round(a.trust[q.id])+"/100"));
  root.append(el("div","mem-title","Recent memories"));
@@ -84,12 +85,34 @@ function renderLog(force=false){
  for(const m of show){
   const row=el("div","log-entry"),who=el("span","log-name",BY_ID[m.actor]?.name||(m.actor==="god"?"GOD":"Castle")),content=el("div");
   if(BY_ID[m.actor])who.style.setProperty("--actor",BY_ID[m.actor].color);
-  content.append(who,el("span","log-loc",m.type+(m.room?" · "+ROOM[m.room]?.name:"")),el("div","log-text"+(["speak","joke","event","crown"].includes(m.type)?"":" action"),m.text));
+  content.append(who,el("span","log-loc",m.type+(m.to?" → "+BY_ID[m.to]?.short:"")+(m.room?" · "+ROOM[m.room]?.name:"")),el("div","log-text"+(["speak","joke","event","crown"].includes(m.type)?"":" action"),m.text));
   row.append(el("span","log-time",(m.time||formatTime(m.tick)).split(" · ")[1]),content);root.append(row);
  }
  if(!show.length)root.append(el("div","log-empty","No matching activity yet."));
 }
-function refresh(full){renderStats();renderResidents();renderLog(full)}
+let meetingSignature="";
+function renderMeeting(force){
+ const m=world.meeting||world.sessions.at(-1),signature=m?m.id+":"+m.phase+":"+m.messages.length+":"+m.commitments.length:"none";
+ if(!force&&meetingSignature===signature)return;
+ meetingSignature=signature;
+ $("meeting-status").textContent=world.meeting?(m.phase==="gathering"?"Gathering":"In progress"):"Last council";
+ $("meeting-topic").textContent=m?"Discussing "+topicLabel(m.topic):"Residents are going about their day.";
+ const people=$("meeting-people"),messages=$("meeting-messages"),commits=$("meeting-commitments");
+ people.replaceChildren();messages.replaceChildren();commits.replaceChildren();
+ if(!m)return;
+ for(const id of m.participants){const n=el("span","meeting-person",BY_ID[id].short);n.style.setProperty("--actor",BY_ID[id].color);people.append(n)}
+ if(!m.messages.length)messages.append(el("p","secondary","Waiting for residents to arrive and speak."));
+ for(const x of m.messages.filter(x=>x.text)){
+  const row=el("div","conversation-line"),label=el("div","conversation-speaker",BY_ID[x.actor].short+(x.to?" → "+BY_ID[x.to].short:"")+" · "+(x.source==="cloud"?"LLM":"rules"));
+  label.style.setProperty("--actor",BY_ID[x.actor].color);row.append(label,el("div","conversation-text",x.text));messages.append(row);
+ }
+ messages.scrollTop=messages.scrollHeight;
+ if(m.commitments.length){
+  commits.append(el("strong","","Agreed actions"));
+  for(const c of m.commitments)commits.append(el("span","commit",BY_ID[c.actor].short+" · "+c.type.replace("_"," ")+(c.target&&ROOM[c.target]?" ("+ROOM[c.target].name+")":"")));
+ }
+}
+function refresh(full){renderStats();renderResidents();renderMeeting(full);renderLog(full)}
 function frame(now){
  if(!last)last=now;const dt=Math.min(160,now-last);last=now;
  if(running){
@@ -102,4 +125,4 @@ function frame(now){
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden){save();last=0}});
 window.addEventListener("pagehide",save);
-refresh(true);save();requestAnimationFrame(frame);
+refresh(true);save();$("startup").hidden=true;requestAnimationFrame(frame);

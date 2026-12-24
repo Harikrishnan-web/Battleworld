@@ -5,6 +5,21 @@ export default {
  sprite:{skin:"#be8a67",hair:"#342c36",shirt:"#77629a",trim:"#d2bceb",pants:"#45435f",boots:"#302e3c",accessory:"lute"},
  animation:{walk:5.8,idle:1.25,talk:5.5,gesture:1.1},
  preferences:{creativity:9,initiative:8,rest:5,social:7,fitness:4,practical:10},
+ converse(o,h){
+   const c=o.conversation,last=c.messages.at(-1),from=c.participants.find(p=>p.id===last?.actor)?.name?.split(" ")[0],to=last?.actor;
+   const tasks=c.commitments.map(x=>x.type),prefix=from?from+", ":"";
+   if(c.messages.some(x=>x.actor===this.id))return {speech:prefix+"we don't all need the same opinion. We do need to follow through on our "+c.commitments.length+" promises.",stance:"agree",to};
+   switch(c.topic){
+    case "storm":return {speech:prefix+"that's sensible. "+(tasks.includes("secure")?"The windows are assigned. I'll check the equipment.":"Let's secure the windows now, before making a second plan."),stance:"offer",to,type:tasks.includes("secure")?"repair":"secure",target:"hall"};
+    case "outage":case "damage":return {speech:prefix+"let's work from what we know. There are "+o.world.damage+" faults. We'll fix one at a time.",stance:"agree",to,type:"repair",target:"workshop"};
+    case "shortage":return {speech:prefix+"we have "+o.world.food+" meals. "+(tasks.includes("cook")?"Someone has cooking covered. I'll look for more food.":"I'll turn our produce into meals while someone harvests."),stance:"offer",to,type:tasks.includes("cook")?"harvest":"cook",target:"kitchen"};
+    case "election":return {...h.vote(o,{jeeva:4,hari:5}),speech:"Leadership isn't a possession. It's a responsibility to the others.",stance:"observe",to};
+    case "custom":return {speech:prefix+"we can observe the new situation, agree on what we know, and avoid assuming facts that aren't there.",stance:"agree",to};
+    case "heat":return {speech:prefix+"rest matters more than stubbornness. Let's keep our energy for later.",stance:"agree",to,type:"sleep",target:this.home};
+    case "festival":return {speech:"I'll play something in the music room. Perhaps everyone can join later.",stance:"offer",to,type:"music",target:"music"};
+    default:return {speech:prefix+(tasks.includes("experiment")?"test the idea carefully. Progress doesn't mean creating work for everybody else.":"there's no rush. A little practice makes the day better.")+" I'll be in the music room if anyone wants company.",stance:"agree",to,type:"music",target:"music"};
+   }
+ },
  decide(o,h){
    if(h.election(o))return h.vote(o,{jeeva:4,hari:5,giri:0});
    if(o.self.hunger>70&&o.world.food>0)return h.go("eat","kitchen");
