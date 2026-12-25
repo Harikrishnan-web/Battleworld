@@ -1,0 +1,1 @@
+export default { id:'girijan', name:'Girijan', personality:'Calm, philosophical, practical musician; thinks first, mediates disagreements', favourite:'music', sprite:{ shirt:'#66508a', hair:'#3a2a20', accessory:'lute', walkFrames:2, frameMs:220 } };

@@ -1,0 +1,78 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Battleworld</title><link rel="stylesheet" href="style.css">
+<main><canvas id="c" aria-label="Castle map. Drag to pan, pinch or scroll to zoom."></canvas><p id="say"></p></main>
+<aside><p id="status">Connecting…</p><div id="who"></div><div id="info"></div>
+<details><summary>GOD console</summary><input id="token" type="password" placeholder="Admin token"><input id="cmd" placeholder="A storm is approaching"><button id="send">Send command</button><p id="result"></p></details>
+<details open><summary>Conversations</summary><div id="talk"></div></details><details><summary>Chronicle</summary><div id="events"></div></details></aside>
+<script type="module">
+import config from './config.js';
+import { W, H, rooms, grid } from './environment.js';
+const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d');
+let s, chosen = 'harikrishnan', zoom = 1, pan = [0, 0];
+const shown = {}, pts = new Map();
+const es = new EventSource(config.apiUrl + '/events');
+es.onerror = () => $('status').textContent = 'Disconnected. Reconnecting…';
+es.onmessage = e => { const n = JSON.parse(e.data); if (s && n.seq < s.seq - 100) location.reload(); s = n; panel(); };
+const lines = (id, list) => $(id).replaceChildren(...list.map(t => Object.assign(document.createElement('p'), { textContent: t })));
+const name = i => s.agents[i]?.name || 'all', time = t => new Date(t).toLocaleTimeString();
+function panel() {
+  const e = s.env, a = s.agents[chosen];
+  $('status').textContent = `${s.ai}. ${String(s.minute / 60 | 0).padStart(2, '0')}:${String(s.minute % 60).padStart(2, '0')}, ${e.weather}. Food ${e.food}, meals ${e.meals}, damage ${e.damage}%, power ${e.power ? 'on' : 'off'}.`;
+  if (!$('who').children.length) for (const x of Object.values(s.agents)) { const b = document.createElement('button'); b.textContent = x.name; b.onclick = () => { chosen = x.id; panel(); }; $('who').append(b); }
+  lines('info', [`${a.name}${s.king === a.id ? ', ruler' : ''}: ${a.activity}, feeling ${a.emotion}`, 'Goal: ' + (a.goal || 'none yet'),
+    Object.entries(a.needs).map(([k, v]) => k + ' ' + v).join(', '), 'Relationships: ' + (Object.entries(a.relations).map(([k, v]) => name(k) + ' ' + Math.round(v)).join(', ') || 'none yet'),
+    'Memories: ' + ([...a.longTerm, ...a.memory.slice(-4)].join(' | ') || 'none yet')]);
+  $('say').textContent = s.speech ? `${name(s.speech.from)} to ${name(s.speech.to)}: ${s.speech.text}` : 'The castle is quiet.';
+  lines('talk', s.talk.slice().reverse().map(m => `${time(m.t)} ${name(m.from)} to ${name(m.to)}: ${m.text}`));
+  lines('events', s.events.slice().reverse().map(x => `${time(x.t)} ${x.text}`));
+}
+const box = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+const colours = { bed:'#9c4b55', throne:'#d7ad4b', window:'#9fd0e0', table:'#85603c', stove:'#333', books:'#6b3f2a', lute:'#b8793a', bench:'#777', dummy:'#c9a66b', crops:'#4f8a3c', well:'#4a7fa0', crates:'#8a6a42' };
+function sprite(a, x, y, t) { // 16px pixel figure; pose follows activity
+  const k = a.sprite, step = a.activity === 'walking' && (t / k.frameMs | 0) % k.walkFrames, beat = (t / 300 | 0) % 2;
+  g.save(); g.translate(Math.round(x), Math.round(y));
+  if (a.activity === 'sleeping') { g.rotate(-Math.PI / 2); g.translate(-16, 0); }
+  const sit = ['sitting','eating'].includes(a.activity) ? 2 : a.activity === 'exercising' ? beat * 3 : 0; g.translate(0, sit);
+  box('#222', 5, 12, 2, 4 - step * 2 - sit); box('#222', 9, 12, 2, 2 + step * 2 - sit);
+  box(k.shirt, 4, 7, 8, 6); box('#c68e63', 5, 2, 6, 5); box(k.hair, 5, 1, 6, 2); box('#111', 6, 4, 1, 1); box('#111', 9, 4, 1, 1);
+  if (s.speech?.from === a.id && beat) box('#511', 7, 6, 2, 1);
+  if (['working','eating','exercising'].includes(a.activity)) box('#c68e63', 12, 7 + beat * 3, 3, 2);
+  ({ tools: () => box('#bbb', 2, 10, 2, 4), band: () => box('#e44', 5, 2, 6, 1), pillow: () => box('#eee', 1, 8, 3, 4), fin: () => box('#9bb', 7, -2, 2, 3), lute: () => box('#b8793a', 10, 9, 5, 4) })[k.accessory]();
+  if (s.king === a.id) { box('#fc3', 5, -1, 6, 2); box('#fc3', 5, -3, 1, 2); box('#fc3', 8, -3, 1, 2); box('#fc3', 10, -3, 1, 2); }
+  g.restore();
+  const mark = { thinking:'…', sleeping:'z', music:'♪' }[a.activity]; g.fillStyle = '#fff'; g.font = '6px Georgia';
+  g.fillText(a.name.split(' ')[0] + (mark ? ' ' + mark : ''), x - 4, y + 22);
+}
+function draw(t) {
+  requestAnimationFrame(draw);
+  const d = devicePixelRatio, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * d || c.height !== h * d) { c.width = w * d; c.height = h * d; }
+  g.setTransform(d, 0, 0, d, 0, 0); box('#15171a', 0, 0, w, h);
+  const f = Math.min(w / (W * 16), h / (H * 16)) * zoom; g.translate(pan[0], pan[1]); g.scale(f, f); g.imageSmoothingEnabled = false;
+  grid.forEach((r, y) => r.forEach((v, x) => { box(v === 1 ? '#4b4e53' : (x + y) % 2 ? '#a39578' : '#ab9d80', x * 16, y * 16, 16, 16); if (v === 1) box('#383b40', x * 16, y * 16 + 14, 16, 2); }));
+  for (const r of rooms) { box(colours[r.item], r.x * 16 + 16, r.y * 16 + 18, 16, 13); g.fillStyle = '#2b2318'; g.font = '6px Georgia'; g.fillText(r.name, r.x * 16 + 2, r.y * 16 + 7); }
+  if (!s) return;
+  for (const a of Object.values(s.agents)) {
+    const p = shown[a.id] ||= [a.pos[0] * 16, a.pos[1] * 16];
+    p[0] += (a.pos[0] * 16 - p[0]) * .12; p[1] += (a.pos[1] * 16 - p[1]) * .12; sprite(a, p[0], p[1], t);
+  }
+  if (s.minute < 360 || s.minute > 1140) box('#10183a66', 0, 0, W * 16, H * 16);
+  if (s.env.weather === 'storm') for (let i = 0; i < 120; i++) box('#cde8', (i * 97 + t / 5) % (W * 16), (i * 53 + t / 2) % (H * 16), 1, 5);
+}
+requestAnimationFrame(draw);
+const zoomAt = (k, x, y) => { const z = Math.max(1, Math.min(6, zoom * k)); k = z / zoom; zoom = z; pan = [x - (x - pan[0]) * k, y - (y - pan[1]) * k]; };
+c.onpointerdown = e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.offsetX, e.offsetY]); };
+c.onpointerup = c.onpointercancel = e => pts.delete(e.pointerId);
+c.onpointermove = e => {
+  const old = pts.get(e.pointerId); if (!old) return;
+  const now = [e.offsetX, e.offsetY], o = [...pts].find(p => p[0] !== e.pointerId)?.[1];
+  if (o) zoomAt(Math.hypot(now[0] - o[0], now[1] - o[1]) / (Math.hypot(old[0] - o[0], old[1] - o[1]) || 1), (now[0] + o[0]) / 2, (now[1] + o[1]) / 2);
+  else pan = [pan[0] + now[0] - old[0], pan[1] + now[1] - old[1]];
+  pts.set(e.pointerId, now);
+};
+c.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : .87, e.offsetX, e.offsetY); };
+$('send').onclick = async () => {
+  try { const r = await fetch(config.apiUrl + '/god', { method: 'POST', headers: { authorization: 'Bearer ' + $('token').value }, body: JSON.stringify({ text: $('cmd').value }) });
+    $('result').textContent = r.ok ? 'Command sent.' : r.status === 401 ? 'Wrong admin token.' : 'Command rejected (' + r.status + ').';
+  } catch { $('result').textContent = 'Could not reach the server.'; }
+};
+</script>

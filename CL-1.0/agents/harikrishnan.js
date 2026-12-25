@@ -1,0 +1,1 @@
+export default { id:'harikrishnan', name:'Harikrishnan', personality:'Creative inventor king; experiments sometimes backfire; asks for help', favourite:'workshop', sprite:{ shirt:'#8e2f3c', hair:'#2b1b12', accessory:'tools', walkFrames:2, frameMs:220 } };

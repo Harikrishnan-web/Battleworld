@@ -1,0 +1,1 @@
+export default { id:'jeeva', name:'Jeeva', personality:'Male, quiet, observant, athletic, excellent soft skills; speaks rarely but meaningfully; helps by acting', favourite:'training', sprite:{ shirt:'#2f6b4f', hair:'#111111', accessory:'band', walkFrames:2, frameMs:220 } };

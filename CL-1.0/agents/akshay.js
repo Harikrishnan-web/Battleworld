@@ -1,0 +1,1 @@
+export default { id:'akshay', name:'Akshay Khanna', personality:'Lazy, relaxed, avoids needless work; notices overlooked details and finds efficient solutions', favourite:'rest', sprite:{ shirt:'#c08a2e', hair:'#4a2c14', accessory:'pillow', walkFrames:2, frameMs:220 } };

@@ -1,0 +1,1 @@
+export default { id:'avaninth', name:'Avaninth Sugunan', personality:'Intelligent, social; natural contextual shark jokes that ease tension, plus real solutions', favourite:'dining', sprite:{ shirt:'#2d6c8f', hair:'#1c1c28', accessory:'fin', walkFrames:2, frameMs:220 } };
