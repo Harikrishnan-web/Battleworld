@@ -12,8 +12,6 @@ export const CONFIG = {
   replayProtection: true
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
 const SDK="https://www.gstatic.com/firebasejs/13.5.1/";
 export const configured=()=>Boolean(CONFIG.firebaseConfig.apiKey&&CONFIG.firebaseConfig.authDomain&&CONFIG.firebaseConfig.projectId&&CONFIG.firebaseConfig.appId&&CONFIG.recaptchaSiteKey&&CONFIG.adminUid);
 export const partiallyConfigured=()=>Boolean(Object.values(CONFIG.firebaseConfig).some(Boolean)||CONFIG.recaptchaSiteKey||CONFIG.adminUid);
