@@ -18,7 +18,7 @@
   <div id="worldView" hidden>
    <div class="world-heading">
     <div class="world-title"><div class="world-meta"><span id="status" class="status"><i></i>Paused</span><span class="subtle-dot"></span><span id="modeName">The last kingdom</span></div><h1 id="worldName">The last kingdom</h1><div class="world-sub"><span id="era">Day 1 of 7</span><span aria-hidden="true">·</span><span id="brainLabel">Rules demo</span></div></div>
-    <div class="world-actions"><button id="run" hidden class="btn gold"><span aria-hidden="true">▶</span> <span id="runLabel">Resume</span></button><button id="pause" hidden class="btn secondary"><span aria-hidden="true">Ⅱ</span> Pause &amp; save</button><button id="video" hidden class="btn secondary" title="Download full chronicle video"><span aria-hidden="true">↓</span> Video</button></div>
+    <div class="world-actions"><button id="run" hidden class="btn gold"><span aria-hidden="true">▶</span> <span id="runLabel">Run</span></button><button id="pause" hidden class="btn secondary"><span aria-hidden="true">Ⅱ</span> Pause &amp; save</button><button id="video" hidden class="btn secondary" title="Download full chronicle video"><span aria-hidden="true">↓</span> Video</button></div>
    </div>
    <section class="era-panel" aria-label="Simulation progress">
     <div class="era-line"><span id="durationText">Era progress</span><span id="elapsedText">0% complete</span></div><div class="progress"><div id="progress"></div></div>
@@ -54,15 +54,14 @@
  <form id="loginForm" hidden><p class="muted">Sign in with your Firebase administrator account.</p><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit" class="btn gold full">Sign in</button></form>
  <div id="controls" hidden>
   <div class="admin-summary"><div><span class="eyebrow">Selected kingdom</span><strong id="adminWorld">No kingdom selected</strong><p id="runnerState"></p></div><button id="logout" hidden class="btn secondary">Sign out</button></div>
-  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Resume</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI call budget per simulated day<input id="budgetEdit" type="number" min="10" max="150" value="50"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
+  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Run</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI call budget per simulated day<input id="budgetEdit" type="number" min="10" max="150" value="50"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
   <div class="modal-section"><h3>Influence the world</h3><p class="muted">Introduce a circumstance while the simulation is running.</p><div class="inline-field"><label>Event<select id="eventType"></select></label><button id="eventSend" class="btn gold">Send event</button></div><label>Custom circumstance<input id="eventText" maxlength="180" placeholder="A strange signal reaches the castle…"></label><button id="customSend" class="btn secondary full">Introduce circumstance</button></div>
   <div class="modal-section"><button id="testAI" class="btn secondary full">Test AI Connection</button></div><div class="modal-section"><button id="adminCreate" class="btn gold full">＋ Create another simulation</button></div>
   <section id="resetSection" class="modal-section reset-section" hidden>
    <h3>Delete simulation data</h3>
-   <p class="hint">Permanently stop and delete every kingdom, resident memory and event archive. Download any archives you want to keep first. Your Firebase project, account and security settings remain intact.</p>
+   <p class="hint">Permanently stop and delete every saved kingdom, resident memory and event archive. Download any archives you want to keep first. Your Firebase project, account and security settings remain intact.</p>
    <label>Type DELETE ALL SIMULATIONS to confirm<input id="resetConfirmation" type="text" maxlength="22" autocomplete="off" spellcheck="false" placeholder="DELETE ALL SIMULATIONS"></label>
    <button id="resetData" class="btn danger full" disabled>Delete all simulation data</button>
-   <button id="resetCheck" class="btn secondary full" style="margin-top:8px">Check reset status</button>
    <p id="resetStatus" class="hint" role="status" aria-live="polite"></p>
   </section>
  </div>
@@ -76,9 +75,9 @@
   <div class="pair"><label>Duration (days)<input id="days" type="number" min="1" max="365" value="7" required></label><label>Real time per simulated day<select id="pace"><option value="10">10 minutes</option><option value="60">1 hour</option><option value="1440">24 hours</option></select></label></div>
   <div class="duration-estimate"><span>Estimated active runtime</span><strong id="runtimeEstimate">1h 10m</strong></div>
   <label>Witch arrives on day (0 = never)<input id="arrival" type="number" min="0" max="7" value="1" required></label>
-  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Cloud Gemini</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="10" max="150" value="50" required></label></div>
-  <p class="hint" id="engineHint">Cloud Gemini makes decisions for each resident through the external runner. Free-tier limits may pause the simulation.</p>
-  <p class="hint">Each kingdom has an independent state and event archive. Spark edition runs one active kingdom at a time; other saved kingdoms remain paused.</p>
+  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Firebase AI Logic</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="10" max="150" value="50" required></label></div>
+  <p class="hint" id="engineHint">Firebase AI Logic makes decisions for each resident. Temporary errors recover automatically. One runner, safety limits of 60 AI attempts per UTC day and 6 per minute. Keep an authenticated administrator browser open.</p>
+  <p class="hint">Each kingdom has its own archive. One kingdom runs at a time; all devices view the saved state. Keep the administrator browser open.</p>
   <button id="createSubmit" type="submit" class="btn gold full">Create simulation</button>
  </form>
 </dialog>
@@ -89,6 +88,6 @@
  <div class="progress export-progress"><div id="exportProgress"></div></div><p id="exportDetail" class="hint"></p>
  <div class="pair"><button id="cancelExport" class="btn secondary">Cancel export</button><button id="exportDone" class="btn gold" hidden>Done</button></div>
 </dialog>
-<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v8.0</span></footer>
-<script type="module" src="god.js"></script>
+<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v9.0</span></footer>
+<script type="module" src="boot.js"></script>
 </body></html>

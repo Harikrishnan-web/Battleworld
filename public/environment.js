@@ -1,3 +1,4 @@
+import {recoveryFor} from "./decision.js";
 import hari from "./agents/harikrishnan.js";
 import jeeva from "./agents/jeeva.js";
 import akshay from "./agents/akshay.js";
@@ -266,11 +267,11 @@ export class World {
  async think(){
   if(this.pending||!this.brain||this.error||this.tick<this.nextBrain||this.status!=="living")return;
   const next=this.selectDecision();if(!next)return;
-  if(this.settings.brain==="ai"&&this.calls.count>=this.settings.budget){this.error="Daily model-call budget reached. Increase the configured budget or pause; no fake AI decisions are substituted.";return}
-  const [a,purpose]=next;this.pending=true;const meeting=this.meeting;this.nextBrain=this.tick+(this.settings.brain==="ai"?9:5);if(purpose==="decision")this.nextRegular=this.tick+Math.max(5,Math.floor(this.settings.dayMinutes*60000/250/this.settings.budget*.85));if(this.settings.brain==="ai")this.calls.count++;
+  if(this.settings.brain==="ai"&&this.calls.count>=this.settings.budget)return;
+  const [a,purpose]=next;this.pending=true;const meeting=this.meeting;this.nextBrain=this.tick+(this.settings.brain==="ai"?9:5);if(purpose==="decision")this.nextRegular=this.tick+Math.max(5,Math.floor(this.settings.dayMinutes*60000/250/this.settings.budget*1.1));
   try{
    const d=await this.brain.decide(BY_ID[a.id],this.observation(a,purpose));
-   this.invalidDecisions=0;
+   this.invalidDecisions=0;this.failureStreak=0;this.recovery=null;
    if(this.status!=="living"||!a.alive||(purpose!=="decision"&&meeting!==this.meeting))return;
    if(purpose==="decision"&&this.busy(a))return;
    const ok=this.apply(a,d,purpose);a.next=this.tick+(ok?8:15);
@@ -282,13 +283,14 @@ export class World {
     if(purpose==="invitation"&&this.meeting===meeting)meeting.replies[a.id]="unanswered";
     if(purpose==="conversation"&&this.meeting===meeting){meeting.done.push(a.id);meeting.turn=meeting.joined.find(id=>!meeting.done.includes(id)&&this.residents[id].alive)||null;}
     this.record("decision-skipped",BY_ID[a.id].short+" received no valid AI decision after a correction attempt.",a.id);
-    if(this.invalidDecisions>=5)this.error="Five consecutive invalid model decisions. Check the model using Test AI Connection.";
-   }else this.error="Decision service paused: "+clean(err?.message||err,220);
+    if(this.invalidDecisions>=5){this.recovery={kind:"recovering",message:"Repeated invalid model decisions. Cooling down, then retrying automatically.",until:Date.now()+30000};this.invalidDecisions=0;}
+   }else{this.failureStreak=(this.failureStreak||0)+1;this.recovery=recoveryFor(err,this.failureStreak);}
   }
   finally{this.pending=false}
  }
  advance(ms=250){
   if(this.status!=="living"||this.error)return;
+  if(this.recovery){if(!this.recovery.until||Date.now()<this.recovery.until)return;this.recovery=null;}
   this.tick++;this.activeMs=Math.min(this.duration,this.activeMs+ms);this.speechClock+=ms;
   const day=Math.min(this.settings.days,Math.floor(this.activeMs/(this.settings.dayMinutes*60000))+1);
   if(day!==this.day){this.day=day;this.calls={day,count:0};this.record("day","Day "+day+" begins. The kingdom continues.");if(this.settings.mode==="survival"&&day%3===0)this.event("storm");if(this.settings.mode==="succession"&&day%5===0)this.startElection("The council reconsiders the succession.")}
