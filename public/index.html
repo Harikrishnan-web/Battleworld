@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#151c19"><title>BATTLEWORLD — The Last Kingdom</title><link rel="stylesheet" href="style.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#151c19"><title>BATTLEWORLD — The Last Kingdom</title><link rel="stylesheet" href="style.css?v=9.2"></head>
 <body>
 <header class="topbar">
  <a class="brand" href="./" aria-label="Battleworld home"><span class="emblem" aria-hidden="true">♜</span><span><strong>BATTLEWORLD</strong><small>The Last Kingdom</small></span></a>
@@ -89,7 +89,7 @@
   <div class="duration-estimate"><span>Estimated active runtime</span><strong id="runtimeEstimate">1h 10m</strong></div>
   <label>Witch arrives on day (0 = never)<input id="arrival" type="number" min="0" max="7" value="1" required></label>
   <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Firebase AI Logic</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="1" max="10000" step="1" value="50" required></label></div>
-  <p class="hint" id="engineHint">Firebase AI Logic makes decisions for each resident. Temporary errors recover automatically. One runner, adjustable project daily limit and 6 attempts per minute. Keep an authenticated administrator browser open.</p>
+  <p class="hint" id="engineHint">Firebase AI Logic makes decisions for each resident. Movement and routine tasks continue during AI requests and retry waits. One runner, adjustable project daily limit and 6 attempts per minute. Keep an authenticated administrator browser open.</p>
   <p class="hint">Each kingdom has its own archive. One kingdom runs at a time; all devices view the saved state. Keep the administrator browser open.</p>
   <button id="createSubmit" type="submit" class="btn gold full">Create simulation</button>
  </form>
@@ -101,6 +101,6 @@
  <div class="progress export-progress"><div id="exportProgress"></div></div><p id="exportDetail" class="hint"></p>
  <div class="pair"><button id="cancelExport" class="btn secondary">Cancel export</button><button id="exportDone" class="btn gold" hidden>Done</button></div>
 </dialog>
-<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v9.1</span></footer>
-<script type="module" src="boot.js"></script>
+<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v9.2</span></footer>
+<script type="module" src="boot.js?v=9.2"></script>
 </body></html>

@@ -1,8 +1,8 @@
 // Existing firebase.js is the sole source of public Firebase identifiers.
 // This module intentionally has no direct Gemini key or external runner URL.
 import {CONFIG} from './firebase.js';
-import {World,PEOPLE} from './environment.js';
-import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js';
+import {World,PEOPLE} from './environment.js?v=9.2';
+import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=9.2';
 const SDK='https://www.gstatic.com/firebasejs/13.5.1/';
 const LEASE=120000, DEFAULT_DAILY=60, MINUTE=6, RESERVED='battleworld-internal-control-v9';
 const epoch=c=>Number(c?.epoch)||0;
@@ -22,9 +22,9 @@ const ensureReady=c=>{if(c?.resetting)throw new RecoveryError('configuration','D
 export function runnerMeta(w,override=null,now=Date.now()){
  if(override)return override;
  if(w.status!=='living')return {state:w.status,message:'Kingdom ended.',until:0,leaseExpires:0};
- if(w.recovery){const state=w.recovery.kind==='configuration'?'blocked':w.recovery.kind;return {state,message:w.recovery.message,until:w.recovery.until||0,leaseExpires:now+LEASE};}
- if(w.settings.brain==='ai'&&w.calls.count>=w.settings.budget)return {state:'quota',message:'Simulated-day budget used. Existing tasks and the clock continue; AI decisions return next simulated day.',until:0,leaseExpires:now+LEASE};
- return {state:'running',message:w.settings.brain==='demo'?'Rules demo running (no external AI).':'Live AI runner in an authenticated administrator browser.',until:0,leaseExpires:now+LEASE};
+ if(w.recovery){const aiState=w.recovery.kind==='configuration'?'blocked':w.recovery.kind;return {state:'running',aiState,message:'Castle running. AI: '+w.recovery.message,until:w.recovery.until||0,leaseExpires:now+LEASE};}
+ if(w.settings.brain==='ai'&&w.calls.count>=w.settings.budget)return {state:'running',aiState:'quota',message:'Simulated-day AI budget used. Routine tasks and the clock continue; new AI decisions return next simulated day.',until:0,leaseExpires:now+LEASE};
+ return {state:'running',aiState:w.pending?'thinking':'ready',message:w.settings.brain==='demo'?'Rules demo running (no external AI).':w.pending?'Castle running · '+(PEOPLE.find(p=>p.id===w.pendingActor)?.short||'Resident')+' is thinking in the background.':'Castle running · Firebase AI Logic and resident routines.',until:0,leaseExpires:now+LEASE};
 }
 export async function connect(){
  let timer;const imports=Promise.all(['app','auth','firestore','app-check','ai'].map(name=>import(SDK+'firebase-'+name+'.js')));
@@ -107,7 +107,7 @@ export class Store{
    const c=(await tx.get(this.controlRef())).data()||{};ensureReady(c);if(!diagnostic)this.owns(c,id,fence);
    const now=Date.now(),day=new Date(now).toISOString().slice(0,10),count=c.aiDay===day?Number(c.aiCount)||0:0,times=(Array.isArray(c.aiTimes)?c.aiTimes:[]).filter(t=>Number.isFinite(t)&&t>now-60000&&t<=now);
    const cap=projectLimit(c);if(cap>0&&count>=cap)throw new RecoveryError('quota','Battleworld daily safety limit reached ('+cap+'). Automatically retrying after the next UTC day, or when you raise the daily limit.',nextUTC(now),'project-daily');
-   if(times.length>=MINUTE)throw new RecoveryError('quota','Battleworld short-term request limit reached. Retrying automatically.',Math.min(...times)+60000);
+   if(times.length>=MINUTE)throw new RecoveryError('quota','Battleworld short-term request limit reached. Retrying automatically.',Math.min(...times)+60250,'project-minute');
    if(diagnostic&&now-(c.lastDiagnostic||0)<60000)throw new RecoveryError('quota','Wait one minute before another connection test.',c.lastDiagnostic+60000);
    tx.set(this.controlRef(),{aiDay:day,aiCount:count+1,aiTimes:[...times,now],...(diagnostic?{lastDiagnostic:now}:{expires:now+LEASE})},{merge:true});
   });

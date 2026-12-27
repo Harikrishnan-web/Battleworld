@@ -1,7 +1,7 @@
-import {World,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,TILE,COLS,ROWS,drawSprite} from "./environment.js";
-import {connect,configured,partiallyConfigured,safeErrorMessage,runnerMeta,maxBudget,projectLimit,projectCount,hasDailyRoom,isDailyWait,expiredReset} from "./client.js";
-import {RecoveryError,recoveryFor,classify} from "./decision.js";
-import {exportJSON,exportVideo,verifyArchive} from "./chronicle.js";
+import {World,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,TILE,COLS,ROWS,drawSprite} from "./environment.js?v=9.2";
+import {connect,configured,partiallyConfigured,safeErrorMessage,runnerMeta,maxBudget,projectLimit,projectCount,hasDailyRoom,isDailyWait,expiredReset} from "./client.js?v=9.2";
+import {RecoveryError,recoveryFor,classify} from "./decision.js?v=9.2";
+import {exportJSON,exportVideo,verifyArchive} from "./chronicle.js?v=9.2";
 
 // One controller owns one selected world. Firebase keeps all other worlds separate.
 const $=id=>document.getElementById(id);
@@ -76,7 +76,7 @@ async function repairReset(force=false){
  finally{repairBusy=false;renderKey=libraryKey="";syncControls();renderLibrary();}
 }
 function syncControls(){
- const allowed=admin(),w=current(),canRun=!!selected&&w?.status==="living",locked=opsLocked(),active=selectedActive(),meta=statusMeta(selected,w),blocked=meta?.state==='blocked'&&runnerId===selected;
+ const allowed=admin(),w=current(),canRun=!!selected&&w?.status==="living",locked=opsLocked(),active=selectedActive(),meta=statusMeta(selected,w),blocked=(meta?.state==='blocked'||meta?.aiState==='blocked')&&runnerId===selected;
  $("controls").hidden=!allowed;$("loginForm").hidden=allowed||!store;$("logout").hidden=local||!allowed;
  text("adminLabel",allowed?"God control":"Admin sign in");text("adminWorld",w?.settings.name||"No kingdom selected");
  text("runnerState",control.resetting?resetMessage():activeId()&&activeId()!==selected?"Another kingdom is running. Switch to it to pause.":meta?.message||"No active world");
@@ -84,7 +84,7 @@ function syncControls(){
  const canStart=allowed&&canRun&&!locked&&!control.resetting&&(!activeId()||activeId()===selected)&&(!active||blocked);
  $("run").disabled=!canStart;$("adminRun").disabled=!canStart;
  $("pause").disabled=!allowed||!active||locked||manualStop;$("adminPause").disabled=$("pause").disabled;
- text("runLabel",blocked?"Retry after fixing":active?(meta?.state==="running"?"Running":"Auto recovery"):"Run");
+ text("runLabel",blocked?"Retry AI setup":active?(meta?.state==="running"?"Running":"Saving / reconnecting"):"Run");
  $("budgetApply").disabled=!allowed||!canRun||locked||control.resetting||active&&runnerId!==selected;
  $("testAI").hidden=local;$("testAI").disabled=!allowed||!store||locked||control.resetting;
  $("resetSection").hidden=local||!allowed;$("resetConfirmation").disabled=!allowed||local||locked;
@@ -163,7 +163,7 @@ async function attach(id,manual){
   running=true;manualStop=false;saveRecovery=null;saveFailures=0;saveRetryAt=0;lastSavedState="";lastSave=lastMove=performance.now();
   if(selected!==id)await switchWorld(id);
   $("budgetEdit").value=runner.settings.budget;display=runner.publicSnapshot();renderKey=libraryKey="";syncControls();void wakeLock();
-  if(manual)notice(local?"Local demo running.": "Simulation started. Automatic recovery enabled. Keep an administrator browser open.");
+  if(manual)notice(local?"Local demo running.": "Simulation started. AI requests run in the background. Keep an administrator browser open.");
  }finally{acquiring=false;}
 }
 async function resume(){
@@ -218,13 +218,13 @@ function drawPortrait(canvas,p,king=false){const c=canvas.getContext("2d");c.cle
 function portrait(p,king=false){const c=make("canvas","portrait");c.width=48;c.height=56;c.setAttribute("aria-hidden","true");drawPortrait(c,p,king);return c}
 function meter(label,value,color="#80c69e"){const outer=make("div","profile-bar"),row=make("div","bar-label"),bar=make("div","health-meter"),fill=make("span");row.append(make("span","",label),make("strong","",percent(value)+"%"));fill.style.width=percent(value)+"%";fill.style.background=color;bar.append(fill);outer.append(row,bar);return outer}
 function renderPeople(w){
- const signature=JSON.stringify([chosen,w.king,Object.values(w.residents).map(a=>[a.id,a.present,a.alive,roomAt(a.x,a.y),a.task?.action,percent(a.health),percent(a.energy),percent(a.hunger),percent(a.mood)]),w.roles,w.activeSpeech?.actor]);if(signature===profileKey)return;profileKey=signature;
+ const signature=JSON.stringify([chosen,w.king,Object.values(w.residents).map(a=>[a.id,a.present,a.alive,roomAt(a.x,a.y),a.task?.action,a.task?.source,w.pendingActor===a.id,percent(a.health),percent(a.energy),percent(a.hunger),percent(a.mood)]),w.roles,w.activeSpeech?.actor]);if(signature===profileKey)return;profileKey=signature;
  const present=PEOPLE.filter(p=>w.residents[p.id]?.present);text("population",present.filter(p=>w.residents[p.id].alive).length+" alive · "+present.length+" arrived");
  const list=PEOPLE.map(p=>{
   const a=w.residents[p.id];if(!a)return null;
   const el=make("button","resident"+(chosen===p.id?" selected":"")+(!a.alive?" dead":"")+(!a.present?" absent":""));el.type="button";el.setAttribute("aria-pressed",String(chosen===p.id));el.addEventListener("click",()=>{chosen=p.id;profileKey=renderKey="";render()});
   const info=make("div","resident-info"),name=make("div","resident-name");name.append(make("b","",p.short));if(w.king===p.id)name.append(make("span","resident-crown","♛"));
-  const location=ROOM[roomAt(a.x,a.y)]?.name||"Corridor",activity=!a.present?"Awaiting arrival":!a.alive?"Deceased":titleCase(a.task?.action|| (w.activeSpeech?.actor===p.id?"speaking":"idle"))+" · "+location;
+  const location=ROOM[roomAt(a.x,a.y)]?.name||"Corridor",activity=!a.present?"Awaiting arrival":!a.alive?"Deceased":titleCase(a.task?.action|| (w.activeSpeech?.actor===p.id?"speaking":w.pendingActor===p.id?"thinking":"idle"))+" · "+location+(a.task?.source==="routine"?" · routine":"");
   info.append(name,make("span","task-label",activity));if(a.alive&&a.present){const b=make("div","health-meter"),f=make("span");f.style.width=percent(a.health)+"%";f.style.background=a.health<30?"#d28279":p.color;b.append(f);info.append(b)}
   el.append(portrait(p,w.king===p.id),info,make("strong","health-value",a.alive&&a.present?percent(a.health)+"%":"—"));return el;
  });$("residents").replaceChildren(...list.filter(Boolean));
@@ -261,8 +261,8 @@ function render(){
  renderPeople(w);renderDialogue(w);renderHistory(w);renderLibrary();syncControls();
 }
 function focusResident(id){const a=current()?.residents[id];if(!a?.present||!a.alive)return;view.zoom=2.35;const r=$("castle").getBoundingClientRect(),fit=Math.min(r.width/(COLS*TILE),r.height/(ROWS*TILE));view.pan={x:(COLS/2*TILE-(a.x+.5)*TILE)*fit*view.zoom,y:(ROWS/2*TILE-(a.y+.5)*TILE)*fit*view.zoom};text("cameraState","Focused on "+BY_ID[id].short)}
-let lastFrame=0,lastZoom=1;
-function animation(now){const w=current();if(w){render();if(!$("worldView").hidden){if(now-lastFrame>33){view.draw(w,now/1000,running&&runnerId===selected?Math.min(1,(now-lastMove)/250):1,chosen);lastFrame=now}if(view.zoom!==lastZoom){lastZoom=view.zoom;text("zoomPercent",Math.round(view.zoom*100)+"%")}}}requestAnimationFrame(animation)}
+let lastFrame=0,lastZoom=1,lastUI=0;
+function animation(now){const w=current();if(w){if(now-lastUI>=250){render();lastUI=now;}if(!$("worldView").hidden){if(now-lastFrame>33){view.draw(w,now/1000,running&&runnerId===selected?Math.min(1,(now-lastMove)/250):1,chosen);lastFrame=now}if(view.zoom!==lastZoom){lastZoom=view.zoom;text("zoomPercent",Math.round(view.zoom*100)+"%")}}}requestAnimationFrame(animation)}
 function tick(){
  if(resetInProgress)return;
  if(!local&&admin()&&control.resetting){void repairReset();syncControls();}
@@ -270,28 +270,31 @@ function tick(){
  if(!runner){void autoRecover();return;}
  wakeDailyWait();
  if(!local&&!admin()){dropRunner();return;}
+ if(runner.recovery?.kind==="lease"){dropRunner();nextAcquire=Date.now()+10000;return;}
+ if(!local&&savePromise&&control.expires&&Date.now()>=control.expires)return;
  if(!local&&navigator.onLine===false){if(!saveRecovery){saveRecovery={state:"recovering",message:"Connection lost. Waiting to reconnect automatically.",until:0};saveRetryAt=0;}syncControls();return;}
- if(savePromise)return;
  if(saveRecovery){
+  if(savePromise)return;
   if(Date.now()<saveRetryAt)return;
   void saveRunner(manualStop||runner.status!=="living").catch(saveFailed);return;
  }
- if(manualStop){if(!runner.pending)void saveRunner(true).catch(saveFailed);return;}
+ if(manualStop){if(!runner.pending&&!savePromise)void saveRunner(true).catch(saveFailed);return;}
  if(!running)return;
- if(!runner.pending&&runner.status==="living"){
-  try{const result=runner.advance(250);if(result?.catch)result.catch(e=>{if(runner)runner.recovery=recoveryFor(e,1);});}
-  catch(e){runner.recovery=recoveryFor(e,1);}
+ if(runner.status==="living"){
+  const target=runner;
+  try{const result=target.advance(250,{allowAI:!savePromise});if(result?.catch)result.catch(e=>{if(runner===target)target.recovery=recoveryFor(e,1);});}
+  catch(e){if(runner===target)target.recovery=recoveryFor(e,1);}
   lastMove=performance.now();
  }
- if(runner.status!=="living"&&!runner.pending){manualStop=true;running=false;releaseWake();void saveRunner(true).then(()=>notice("Kingdom ended. Archive saved.")).catch(saveFailed);return;}
+ if(runner.status!=="living"&&!runner.pending&&!savePromise){manualStop=true;running=false;releaseWake();void saveRunner(true).then(()=>notice("Kingdom ended. Archive saved.")).catch(saveFailed);return;}
  const elapsed=performance.now()-lastSave,meta=runnerMeta(runner),changed=lastSavedState!==meta.state+":"+(meta.until||0);
- if(elapsed>(runner.recovery?60000:30000)||runner.outbox.length&&elapsed>15000||changed&&elapsed>5000)void saveRunner().catch(saveFailed);
+ if(!savePromise&&(elapsed>30000||runner.outbox.length&&elapsed>15000||changed&&elapsed>5000))void saveRunner().catch(saveFailed);
 }
 function updateCreateForm(){
  const descriptions={balanced:"The brothers balance survival, work and relationships.",survival:"Start with scarcity and damaged infrastructure.",succession:"A divided court tests the crown and its succession.",witch:"The newcomer may change the kingdom's relationships."};
  text("modeDescription",descriptions[$("mode").value]||"");const days=Math.max(1,Math.min(365,+$("days").value||1));$("arrival").max=days;if(+$("arrival").value>days)$("arrival").value=days;
  text("runtimeEstimate",humanTime(days*(+$("pace").value||10)));
- text("engineHint",$("brain").value==="ai"?"Independent AI decisions. Project daily usage is adjustable in God Control; provider limits still apply. Temporary errors retry automatically.":"Procedural demo only, no model calls.");
+ text("engineHint",$("brain").value==="ai"?"Independent AI decisions. Project daily usage is adjustable in God Control; provider limits still apply. New AI decisions retry in the background; routine activity continues.":"Procedural demo only, no model calls.");
 }
 function openCreate(){return authGate(()=>{
  if(opsLocked())throw Error("Wait for the current operation to finish.");

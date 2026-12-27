@@ -1,4 +1,4 @@
-import {drawScene,W,H,BY_ID} from "./environment.js";
+import {drawScene,W,H,BY_ID} from "./environment.js?v=9.2";
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function download(blob,name){

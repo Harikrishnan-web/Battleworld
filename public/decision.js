@@ -35,6 +35,7 @@ export function classify(error,operation='AI request'){
 export function recoveryFor(error,failures=1,now=Date.now()){
  const e=classify(error),kind=e.kind;
  if(kind==='configuration'||kind==='lease')return {kind,message:e.message,until:0,reason:e.reason||''};
+ if(kind==='quota'&&e.reason==='project-minute')return {kind,message:e.message,until:Math.max(now+250,e.until||0),reason:e.reason};
  const delay=kind==='quota'?Math.min(900000,60000*2**Math.min(failures-1,4)):Math.min(120000,5000*2**Math.min(failures-1,5));
  return {kind,message:e.message,until:Math.max(now+delay,e.until||0),reason:e.reason||''};
 }
