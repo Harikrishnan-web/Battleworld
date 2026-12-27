@@ -1,20 +1,21 @@
-import { initializeApp } from 'firebase-admin/app';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { defineString, defineSecret } from 'firebase-functions/params';
-import { randomUUID } from 'node:crypto';
-import { World, PEOPLE, EVENTS, demoBrain } from './shared/environment.js';
-import { serverBrain } from './decision.js';
-initializeApp();
-const db=getFirestore(), adminUid=defineString('BATTLEWORLD_ADMIN_UID'), modelName=defineString('BATTLEWORLD_GEMINI_MODEL',{default:'gemini-3.5-flash-lite'}), key=defineSecret('BATTLEWORLD_GEMINI_API_KEY');
-const REGION='us-central1', MAX_RUNNING=2, MAX_CALLS=150, PROJECT_DAILY_CALLS=300, MAX_BATCH_MS=60000, DEADLINE_MS=43000, LEASE_MS=120000;
+import {db,FieldValue} from './firestore.js';
+import {World,PEOPLE,EVENTS,demoBrain} from './shared/environment.js';
+import {serverBrain} from './decision.js';
+const env=k=>Deno.env.get(k);
+const adminUid={value:()=>env('FIREBASE_ADMIN_UID')};
+const modelName={value:()=>env('GEMINI_MODEL')||'gemini-3.5-flash-lite'};
+const key={value:()=>env('GEMINI_API_KEY')||''};
+const randomUUID=()=>crypto.randomUUID();
+class HttpsError extends Error{constructor(code,message){super(message);this.code=code;}}
+const onCall=(_config,handler)=>handler;
+const onSchedule=(_config,handler)=>handler;
+const REGION='us-central1', MAX_RUNNING=1, MAX_CALLS=150, PROJECT_DAILY_CALLS=60, MAX_BATCH_MS=60000, DEADLINE_MS=38000, LEASE_MS=180000;
 const control=db.doc('battleworldInternal/control');
 const callUsage=db.doc('battleworldInternal/aiUsage');
 const epochOf=s=>Number(s.data()?.resetEpoch)||0;
 const resetting=s=>s.data()?.resetting===true;
 const requireReady=s=>{if(resetting(s))fail('failed-precondition','A data reset is in progress or incomplete. Finish the reset before creating or running kingdoms.');};
-async function reserveCall(expectedEpoch){const day=new Date().toISOString().slice(0,10);await db.runTransaction(async tx=>{const [s,c]=await Promise.all([tx.get(callUsage),tx.get(control)]);requireReady(c);if(expectedEpoch!==undefined&&epochOf(c)!==expectedEpoch)throw Error('Simulation was reset.');const n=s.data()?.day===day?s.data().count||0:0;if(n>=PROJECT_DAILY_CALLS)throw Error('Project AI safety cap reached (300 calls per UTC day). Resume after the UTC day resets.');tx.set(callUsage,{day,count:n+1});});}
+async function reserveCall(expectedEpoch){const day=new Date().toISOString().slice(0,10);await db.runTransaction(async tx=>{const [s,c]=await Promise.all([tx.get(callUsage),tx.get(control)]);requireReady(c);if(expectedEpoch!==undefined&&epochOf(c)!==expectedEpoch)throw Error('Simulation was reset.');const n=s.data()?.day===day?s.data().count||0:0;if(n>=PROJECT_DAILY_CALLS)throw Error('Project AI safety cap reached (60 calls per UTC day). Resume after the UTC day resets.');tx.set(callUsage,{day,count:n+1});});}
 const callable={region:REGION,enforceAppCheck:true,maxInstances:2,timeoutSeconds:60};
 const idOK=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(id);
 const requireAdmin=req=>{if(!req.auth||req.auth.uid!==adminUid.value())throw new HttpsError('permission-denied','Administrator authorization required.');};
@@ -44,7 +45,7 @@ export const worldControl=onCall(callable,async req=>{
   if(cmd==='resume'){
    if(running)return {ok:true};
    if(x.lease&&x.expires>Date.now())fail('failed-precondition','Previous batch is finishing; retry shortly.');
-   if(active.filter(v=>v!==id).length>=MAX_RUNNING)fail('resource-exhausted','Pause another kingdom first. Maximum two active kingdoms.');
+   if(active.filter(v=>v!==id).length>=MAX_RUNNING)fail('resource-exhausted','Pause another kingdom first. Maximum one active kingdom on the Spark edition.');
    w.settings.budget=budget(w.settings.budget); w.invalidDecisions=0;
    tx.set(control,{active:[...active.filter(v=>v!==id),id]},{merge:true});tx.set(r.priv,stateUpdate(w,{commands:x.commands,lastStepAt:Date.now()}));tx.set(r.pub,publicRecord(w,'running'));return {ok:true};
   }
@@ -63,45 +64,60 @@ export const worldControl=onCall(callable,async req=>{
  });
 });
 
-// Delete only Battleworld simulation documents and descendants. Never delete the
-// Firebase project, Auth users, secrets, or safety quota counters.
-export const resetBattleworld=onCall({...callable,maxInstances:1,timeoutSeconds:540},async req=>{
+// Reset is asynchronous: a bounded safe deletion batch is processed on each cron tick.
+export const resetBattleworld=onCall(callable,async req=>{
  requireAdmin(req);
  if(req.data?.confirmation!=='DELETE ALL SIMULATIONS')fail('invalid-argument','Type DELETE ALL SIMULATIONS to confirm.');
  const authTime=Number(req.auth.token?.auth_time);
- if(!Number.isFinite(authTime)||authTime>Date.now()/1000+60||Date.now()/1000-authTime>900)fail('failed-precondition','Sign out and sign in again before deleting data (recent sign-in required).');
- const token=randomUUID();
+ if(!Number.isFinite(authTime)||authTime>Date.now()/1000+60||Date.now()/1000-authTime>900)fail('failed-precondition','Sign out and sign in again before deleting data.');
  await db.runTransaction(async tx=>{
-  const c=await tx.get(control),d=c.data()||{};
-  if(resetting(c)&&d.resetLease&&d.resetExpires>Date.now())fail('failed-precondition','Another reset is still running. Wait and retry.');
-  tx.set(control,{active:[],resetting:true,resetEpoch:epochOf(c)+1,resetLease:token,resetExpires:Date.now()+600000},{merge:true});
+  const c=await tx.get(control);
+  if(resetting(c))return;
+  tx.set(control,{active:[],resetting:true,resetEpoch:epochOf(c)+1,resetLease:'',resetExpires:0},{merge:true});
  });
+ return {ok:true,pending:true};
+});
+export const resetStatus=async req=>{
+ requireAdmin(req);
+ const c=await control.get();
+ return {pending:resetting(c),complete:!resetting(c)&&!!c.data()?.lastResetAt};
+};
+async function resetBatch(){
+ const token=randomUUID();
+ const owns=await db.runTransaction(async tx=>{
+  const c=await tx.get(control),d=c.data()||{};
+  if(!resetting(c)||d.resetLease&&d.resetExpires>Date.now())return false;
+  tx.set(control,{active:[],resetLease:token,resetExpires:Date.now()+180000},{merge:true});return true;
+ });
+ if(!owns)return;
+ let complete=false;
  try{
-  // Includes nested state and event documents, even below missing parent documents.
-  await db.recursiveDelete(db.collection('simulations'));
+  // Only this app's schema: simulation roots, private state and event archives.
+  // showMissing=true includes roots with orphaned state/event subcollections.
+  const worlds=await db.list('simulations',1);
+  for(const root of worlds){
+   const sub=await db.collectionIds(root);if(sub.some(id=>id!=='events'&&id!=='state'))throw Error('Unexpected subcollection under a simulation. Inspect it before completing the reset.');
+   const events=await db.list(root+'/events',200);
+   if(events.length){await db.delete(events);break;}
+   const state=await db.list(root+'/state',200);
+   if(state.length){await db.delete(state);break;}
+   await db.delete([root]);
+  }
+  complete=(await db.list('simulations',1)).length===0;
+ }finally{
   await db.runTransaction(async tx=>{
    const c=await tx.get(control);
-   if(c.data()?.resetLease!==token)fail('aborted','Reset ownership changed. Check the data and retry.');
-   tx.set(control,{active:[],resetting:false,resetLease:'',resetExpires:0,lastResetAt:FieldValue.serverTimestamp()},{merge:true});
+   if(c.data()?.resetLease!==token)return;
+   tx.set(control,{active:[],resetLease:'',resetExpires:0,...(complete?{resetting:false,lastResetAt:FieldValue.serverTimestamp()}:{resetting:true})},{merge:true});
   });
-  return {ok:true};
- }catch(e){
-  console.error('Simulation reset incomplete:',safe(e));
-  // Leave the reset flag set on failure: no new simulations can be created
-  // until the administrator successfully retries. The lease expires on timeout.
-  try{await db.runTransaction(async tx=>{
-   const c=await tx.get(control);
-   if(c.data()?.resetLease===token)tx.set(control,{active:[],resetting:true,resetLease:'',resetExpires:0},{merge:true});
-  });}catch{}
-  fail('internal','Deletion may be incomplete. New kingdoms remain locked; retry Delete all simulation data. If timed out, wait 10 minutes.');
  }
-});
+}
 
 // Diagnostic: one probe per minute, also protected by public App Check + exact UID.
 export const testAI=onCall({...callable,secrets:[key]},async req=>{
  requireAdmin(req);const diagnostic=db.doc('battleworldInternal/diagnostic');
  await db.runTransaction(async tx=>{const [snap,c]=await Promise.all([tx.get(diagnostic),tx.get(control)]);requireReady(c);if(Date.now()-(snap.data()?.lastAt||0)<60000)fail('resource-exhausted','Wait one minute before another AI test.');tx.set(diagnostic,{lastAt:Date.now()});});
- try{const obs={purpose:'decision',self:{id:PEOPLE[0].id,hunger:15,energy:90},world:{food:20},people:[]};const probe={calls:{count:1},settings:{budget:2}};const result=await serverBrain(probe,key.value(),modelName.value(),fetch,reserveCall).decide(PEOPLE[0],obs);return {ok:true,message:'Server AI connected; valid action: '+result.action};}catch(e){return {ok:false,message:safe(e)};}
+ try{if(!key.value())throw Error('Configure GEMINI_API_KEY in the external runner secrets.');const obs={purpose:'decision',self:{id:PEOPLE[0].id,hunger:15,energy:90},world:{food:20},people:[]};const probe={calls:{count:1},settings:{budget:2}};const result=await serverBrain(probe,key.value(),modelName.value(),fetch,reserveCall).decide(PEOPLE[0],obs);return {ok:true,message:'Server AI connected; valid action: '+result.action};}catch(e){return {ok:false,message:safe(e)};}
 });
 
 async function advanceWorld(id){
@@ -112,6 +128,7 @@ async function advanceWorld(id){
  try{
   w=from(acquired);w.settings.budget=budget(w.settings.budget);commands=acquired.commands||[];
   for(const c of commands){if(c.kind==='budget')w.settings.budget=budget(c.value);else if(c.kind==='event')w.event(c.value,c.text);}
+  if(w.settings.brain==='ai'&&!key.value())throw Error('Configure GEMINI_API_KEY in the external runner secrets.');
   w.brain=w.settings.brain==='ai'?serverBrain(w,key.value(),modelName.value(),fetch,()=>reserveCall(acquired.resetEpoch)):demoBrain;
   // Process elapsed virtual time, at most one minute per scheduled invocation. Never fast-forward hours of missed time.
   const fromActive=w.activeMs,elapsed=Math.max(250,Math.min(MAX_BATCH_MS,Date.now()-(acquired.lastStepAt||started)));
@@ -128,6 +145,6 @@ async function advanceWorld(id){
 }
 
 export const runKingdoms=onSchedule({schedule:'every 1 minutes',region:REGION,timeZone:'UTC',timeoutSeconds:120,maxInstances:1,concurrency:1,secrets:[key]},async()=>{
- const c=await control.get();if(resetting(c))return;const active=activeOf(c).slice(0,MAX_RUNNING);
- await Promise.allSettled(active.map(async id=>{try{await advanceWorld(id);}catch(e){console.error('Kingdom worker failed; lease will expire:',safe(e));}}));
+ const c=await control.get();if(resetting(c)){await resetBatch();return;}const active=activeOf(c).slice(0,MAX_RUNNING);
+ for(const id of active)await advanceWorld(id);
 });

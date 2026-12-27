@@ -62,6 +62,7 @@
    <p class="hint">Permanently stop and delete every kingdom, resident memory and event archive. Download any archives you want to keep first. Your Firebase project, account and security settings remain intact.</p>
    <label>Type DELETE ALL SIMULATIONS to confirm<input id="resetConfirmation" type="text" maxlength="22" autocomplete="off" spellcheck="false" placeholder="DELETE ALL SIMULATIONS"></label>
    <button id="resetData" class="btn danger full" disabled>Delete all simulation data</button>
+   <button id="resetCheck" class="btn secondary full" style="margin-top:8px">Check reset status</button>
    <p id="resetStatus" class="hint" role="status" aria-live="polite"></p>
   </section>
  </div>
@@ -76,8 +77,8 @@
   <div class="duration-estimate"><span>Estimated active runtime</span><strong id="runtimeEstimate">1h 10m</strong></div>
   <label>Witch arrives on day (0 = never)<input id="arrival" type="number" min="0" max="7" value="1" required></label>
   <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Cloud Gemini</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="10" max="150" value="50" required></label></div>
-  <p class="hint" id="engineHint">Cloud Gemini makes decisions for each resident. Provider limits may pause the simulation.</p>
-  <p class="hint">Each kingdom has an independent state and event archive. Creating a new one won't delete the previous kingdom.</p>
+  <p class="hint" id="engineHint">Cloud Gemini makes decisions for each resident through the external runner. Free-tier limits may pause the simulation.</p>
+  <p class="hint">Each kingdom has an independent state and event archive. Spark edition runs one active kingdom at a time; other saved kingdoms remain paused.</p>
   <button id="createSubmit" type="submit" class="btn gold full">Create simulation</button>
  </form>
 </dialog>
@@ -88,6 +89,6 @@
  <div class="progress export-progress"><div id="exportProgress"></div></div><p id="exportDetail" class="hint"></p>
  <div class="pair"><button id="cancelExport" class="btn secondary">Cancel export</button><button id="exportDone" class="btn gold" hidden>Done</button></div>
 </dialog>
-<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Cloud runner edition · v7.0</span></footer>
+<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v8.0</span></footer>
 <script type="module" src="god.js"></script>
 </body></html>

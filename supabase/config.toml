@@ -1,0 +1,3 @@
+project_id = "battleworld"
+[functions.battleworld]
+verify_jwt = false

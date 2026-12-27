@@ -1,5 +1,5 @@
 import {World,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,TILE,COLS,ROWS,drawSprite} from "./environment.js";
-import {connect,configured,partiallyConfigured,safeErrorMessage} from "./firebase.js";
+import {connect,configured,partiallyConfigured,safeErrorMessage} from "./runner.js";
 import {exportJSON,exportVideo,verifyArchive} from "./chronicle.js";
 
 // Local demo uses the browser; live worlds run independently on the cloud.
@@ -45,6 +45,7 @@ function syncControls(){
  $("budgetApply").disabled=!allowed||!canRun||locked;
  $("resetSection").hidden=local||!allowed;
  $("resetConfirmation").disabled=!allowed||locked;
+ $("resetCheck").disabled=!allowed||local||!store||locked;
  $("resetData").disabled=!allowed||local||!store||locked||$("resetConfirmation").value!=="DELETE ALL SIMULATIONS";
  $("testAI").hidden=local;$("testAI").disabled=!allowed||!store||locked;
  for(const id of ["eventSend","customSend"])$(id).disabled=!allowed||!active||locked;
@@ -228,12 +229,14 @@ button("eventSend",()=>exclusive(()=>introduceEvent($("eventType").value)));
 button("customSend",()=>exclusive(()=>introduceEvent("custom")));
 button("testAI",()=>exclusive(async()=>{if(!admin()||local)return;const result=await store.testAI();notice(result.message,result.ok?"info":"error");}));
 $("resetConfirmation").addEventListener("input",syncControls);
+button("resetCheck",()=>exclusive(async()=>{if(!admin()||local)return;const result=await store.resetStatus();text("resetStatus",result.pending?"Deletion is in progress. New simulations remain locked.":result.complete?"Reset complete. You can create a new kingdom.":"No reset requested.");}));
 button("resetData",()=>exclusive(async()=>{
  if(!admin()||local||$("resetConfirmation").value!=="DELETE ALL SIMULATIONS")return;
  text("resetStatus","Stopping cloud runners and deleting all kingdoms. Please wait…");
  try{
   const result=await store.resetAll($("resetConfirmation").value);
-  if(!result?.ok)throw Error("Reset was not confirmed. Check the data and retry.");
+  if(!result?.ok)throw Error("Reset was not accepted. Check the data and retry.");
+  if(result.pending){text("resetStatus","Reset queued. The external runner will delete archives in batches even if you close this tab.");notice("Reset queued; check the panel for progress.");$("resetConfirmation").value="";return;}
   clearLibrary();$("resetConfirmation").value="";render();renderLibrary();
   text("resetStatus","All simulation data deleted. Create a new kingdom to start again.");
   notice("All simulation data deleted. Create a new kingdom.");
