@@ -6,7 +6,7 @@ export const CONFIG = {
     appId: "1:181258761710:web:a1f7e23cfb3ba3d72e4aff"
   },
 
-  recaptchaSiteKey: "6LeCT1EuAAAAADr0A_ql7LU7ficmfSMhybERkIlh,
+  recaptchaSiteKey: "6LeCT1EuAAAAADr0A_ql7LU7ficmfSMhybERkIlh",
   adminUid: "gAt41nqluiR71HEITNegX0z39nH3",
   model: "gemini-3.5-flash-lite",
   replayProtection: true
