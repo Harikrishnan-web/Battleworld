@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#151c19"><title>BATTLEWORLD — The Last Kingdom</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="topbar">
+ <a class="brand" href="./" aria-label="Battleworld home"><span class="emblem" aria-hidden="true">♜</span><span><strong>BATTLEWORLD</strong><small>The Last Kingdom</small></span></a>
+ <div class="top-actions"><span id="connection" class="connection"><i></i>Connecting…</span><button id="adminToggle" class="btn outline"><span aria-hidden="true">♛</span> <span id="adminLabel">God control</span></button></div>
+</header>
+<main class="layout">
+ <aside class="library" aria-label="Simulation library">
+  <div class="library-heading"><div><h2>Simulations</h2><p id="simulationCount" class="muted">Loading kingdoms…</p></div><button id="newSimulation" class="btn gold" aria-label="Create new simulation"><span aria-hidden="true">＋</span> New</button></div>
+  <div class="library-search"><label for="search" class="sr-only">Find simulation</label><span aria-hidden="true">⌕</span><input type="search" id="search" placeholder="Find a kingdom" autocomplete="off"></div>
+  <div id="simulationList" class="simulation-list" aria-live="polite"></div>
+  <button id="loadOlder" class="btn secondary" hidden>Load older simulations</button>
+  <p id="libraryHint" class="library-hint">Choose a kingdom to view its world and chronicle.</p>
+ </aside>
+ <section class="stage" aria-label="Selected kingdom">
+  <div id="emptyWorld" class="empty-world" hidden><span aria-hidden="true">♜</span><h1>No kingdom selected</h1><p>Create a simulation to begin, or choose an existing kingdom.</p><button id="emptyCreate" class="btn gold">Create simulation</button></div>
+  <div id="worldView" hidden>
+   <div class="world-heading">
+    <div class="world-title"><div class="world-meta"><span id="status" class="status"><i></i>Paused</span><span class="subtle-dot"></span><span id="modeName">The last kingdom</span></div><h1 id="worldName">The last kingdom</h1><div class="world-sub"><span id="era">Day 1 of 7</span><span aria-hidden="true">·</span><span id="brainLabel">Rules demo</span></div></div>
+    <div class="world-actions"><button id="run" class="btn gold"><span aria-hidden="true">▶</span> <span id="runLabel">Resume</span></button><button id="pause" class="btn secondary"><span aria-hidden="true">Ⅱ</span> Pause &amp; save</button><button id="video" class="btn secondary" title="Download full chronicle video"><span aria-hidden="true">↓</span> Video</button></div>
+   </div>
+   <section class="era-panel" aria-label="Simulation progress">
+    <div class="era-line"><span id="durationText">Era progress</span><span id="elapsedText">0% complete</span></div><div class="progress"><div id="progress"></div></div>
+   </section>
+   <section id="stats" class="stats" aria-label="Kingdom vital statistics"></section>
+   <section class="map-panel" aria-label="Castle map">
+    <div class="panel-top map-top"><div><h2>The castle</h2><p id="castleSubtitle">16 rooms · overhead view</p></div><div class="map-tools"><button id="zoomOut" class="icon-btn" aria-label="Zoom out" title="Zoom out">−</button><span id="zoomPercent" class="zoom-percent">100%</span><button id="zoomIn" class="icon-btn" aria-label="Zoom in" title="Zoom in">＋</button><button id="reset" class="icon-btn wide" title="Fit castle to view">Fit</button><button id="focus" class="icon-btn wide" title="Focus current speaker or selected resident">Focus</button><button id="fullscreen" class="icon-btn" aria-label="Toggle fullscreen" title="Fullscreen">⛶</button></div></div>
+    <div class="viewport" id="mapViewport"><canvas id="castle" aria-label="Animated overhead castle with residents"></canvas></div>
+    <div class="map-bottom"><span><i class="tiny-dot"></i><span id="mapHint">Drag to explore · Click a resident to inspect</span></span><span id="cameraState">Full castle</span></div>
+   </section>
+   <section class="dialogue" aria-label="Current dialogue">
+    <div class="dialogue-label"><span class="eyebrow"><i class="tiny-dot" id="speechDot"></i><span id="dialogueState">Conversation</span></span><span id="speechTimer"></span></div>
+    <div class="speech-row"><canvas class="portrait speaker-portrait" id="speakerPortrait" width="56" height="64" aria-hidden="true"></canvas><div class="speech-content"><p id="speaker">The kingdom</p><p id="speech" aria-live="polite">The five brothers inherit the ruins of a once-great kingdom.</p><p id="listener">Waiting for a conversation</p></div></div>
+    <div class="speech-progress"><div id="speechProgress"></div></div>
+   </section>
+   <section class="chronicle panel">
+    <div class="panel-top"><div><h2>Chronicle</h2><p id="chronicleCount">Recent events</p></div><div class="chronicle-actions"><button id="json" class="btn small secondary">↓ JSON</button><button id="historyAll" class="btn small tab active" aria-pressed="true">All</button><button id="historySpeech" class="btn small tab" aria-pressed="false">Dialogue</button></div></div>
+    <div id="history" class="history" role="log" aria-label="Recent kingdom events"></div>
+   </section>
+  </div>
+ </section>
+ <aside class="inspector" id="inspector" aria-label="Residents and kingdom information" hidden>
+  <section class="panel resident-panel"><div class="panel-top"><div><h2>Residents</h2><p id="population">5 alive</p></div><span class="panel-symbol" aria-hidden="true">♟</span></div><div id="residents" class="resident-list"></div></section>
+  <section class="panel profile" id="profile"><div class="panel-top"><h2>Resident profile</h2></div><div id="profileBody"></div><button id="locateResident" class="btn secondary locate" title="Centre the map on the selected resident">⌖ Locate on map</button></section>
+  <section class="panel"><div class="panel-top"><div><h2>Kingdom duties</h2><p>Current role holders</p></div></div><div id="roles" class="roles"></div></section>
+  <section class="panel"><div class="panel-top"><h2>World conditions</h2></div><div id="conditions" class="roles"></div></section>
+ </aside>
+</main>
+<div id="toast" class="toast" role="status" hidden><span id="toastText"></span><button id="dismissToast" class="icon-btn" aria-label="Dismiss notification">×</button></div>
+<dialog id="adminDialog" class="modal">
+ <div class="modal-head"><div><p class="eyebrow">Administrator</p><h2>God control</h2></div><button id="closeAdmin" class="icon-btn" aria-label="Close administrator panel">×</button></div>
+ <p id="notice" class="notice" role="status"></p>
+ <form id="loginForm" hidden><p class="muted">Sign in with your Firebase administrator account.</p><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit" class="btn gold full">Sign in</button></form>
+ <div id="controls" hidden>
+  <div class="admin-summary"><div><span class="eyebrow">Selected kingdom</span><strong id="adminWorld">No kingdom selected</strong><p id="runnerState"></p></div><button id="logout" hidden class="btn secondary">Sign out</button></div>
+  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Resume</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI call budget per simulated day<input id="budgetEdit" type="number" min="10" max="2000" value="150"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
+  <div class="modal-section"><h3>Influence the world</h3><p class="muted">Introduce a circumstance while the simulation is running.</p><div class="inline-field"><label>Event<select id="eventType"></select></label><button id="eventSend" class="btn gold">Send event</button></div><label>Custom circumstance<input id="eventText" maxlength="180" placeholder="A strange signal reaches the castle…"></label><button id="customSend" class="btn secondary full">Introduce circumstance</button></div>
+  <div class="modal-section"><button id="adminCreate" class="btn gold full">＋ Create another simulation</button></div>
+ </div>
+</dialog>
+<dialog id="createDialog" class="modal">
+ <div class="modal-head"><div><p class="eyebrow">New kingdom</p><h2>Create simulation</h2></div><button id="closeCreate" class="icon-btn" aria-label="Close create dialog">×</button></div>
+ <p id="createNotice" class="notice" role="status"></p>
+ <form id="createForm">
+  <label>Kingdom name<input id="name" required maxlength="60" placeholder="Name your kingdom" value="The last kingdom"></label>
+  <label>Story mode<select id="mode"></select></label><p class="hint" id="modeDescription"></p>
+  <div class="pair"><label>Duration (days)<input id="days" type="number" min="1" max="365" value="7" required></label><label>Real time per simulated day<select id="pace"><option value="10">10 minutes</option><option value="60">1 hour</option><option value="1440">24 hours</option></select></label></div>
+  <div class="duration-estimate"><span>Estimated active runtime</span><strong id="runtimeEstimate">1h 10m</strong></div>
+  <label>Witch arrives on day (0 = never)<input id="arrival" type="number" min="0" max="7" value="1" required></label>
+  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Firebase AI Logic</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="10" max="2000" value="150" required></label></div>
+  <p class="hint" id="engineHint">The AI model makes decisions for each resident. Usage limits may pause the simulation.</p>
+  <p class="hint">Each kingdom has an independent state and event archive. Creating a new one won't delete the previous kingdom.</p>
+  <button id="createSubmit" type="submit" class="btn gold full">Create simulation</button>
+ </form>
+</dialog>
+<dialog id="exportDialog" class="modal export-modal">
+ <div class="modal-head"><div><p class="eyebrow">Chronicle export</p><h2 id="exportTitle">Download video</h2></div><button id="closeExport" class="icon-btn" aria-label="Close export dialog">×</button></div>
+ <p id="exportMessage" class="export-message" role="status">Preparing archive…</p>
+ <div class="export-preview" id="exportPreview"><span aria-hidden="true">▣</span><p id="exportName"></p></div>
+ <div class="progress export-progress"><div id="exportProgress"></div></div><p id="exportDetail" class="hint"></p>
+ <div class="pair"><button id="cancelExport" class="btn secondary">Cancel export</button><button id="exportDone" class="btn gold" hidden>Done</button></div>
+</dialog>
+<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Hosting edition · v5.2</span></footer>
+<script type="module" src="god.js"></script>
+</body></html>

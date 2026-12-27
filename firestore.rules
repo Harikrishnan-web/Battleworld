@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Replace this placeholder. It must be the same UID as public/firebase.js.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.uid == "REPLACE_WITH_ADMIN_UID";
+    }
+
+    // Keep public records narrow; never upload authentication data to this document.
+    function validPublicWorld() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['name', 'mode', 'status', 'snapshot', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'mode', 'status', 'snapshot', 'updatedAt'])
+        && data.name is string && data.name.size() <= 60
+        && data.mode in ['balanced', 'survival', 'succession', 'witch']
+        && data.status in ['living', 'completed', 'fallen']
+        && data.snapshot is string && data.snapshot.size() <= 800000
+        && data.updatedAt == request.time;
+    }
+
+    match /simulations/{id} {
+      // Shared world view: one snapshot or one bounded page of at most 40 kingdoms.
+      allow get: if true;
+      allow list: if request.query.limit != null && request.query.limit <= 40;
+      allow create, update: if isAdmin() && validPublicWorld();
+      allow delete: if isAdmin();
+
+      // All internal state, including memory, is an administrator-only document.
+      match /state/private {
+        allow read, write: if isAdmin();
+      }
+
+      // Archive is not public. Limit one read query to the existing 250-event page size.
+      match /events/{eventId} {
+        allow get: if isAdmin();
+        allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 250;
+        allow create, update, delete: if isAdmin();
+      }
+    }
+
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
