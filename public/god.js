@@ -1,7 +1,8 @@
-import {World,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,TILE,COLS,ROWS,drawSprite} from "./environment.js?v=9.2";
-import {connect,configured,partiallyConfigured,safeErrorMessage,runnerMeta,maxBudget,projectLimit,projectCount,hasDailyRoom,isDailyWait,expiredReset} from "./client.js?v=9.2";
-import {RecoveryError,recoveryFor,classify} from "./decision.js?v=9.2";
-import {exportJSON,exportVideo,verifyArchive} from "./chronicle.js?v=9.2";
+import {lifeValue,lifeBand,lifeReasons,LIFE_LABELS,chapter,selectHighlights,indexHistory} from "./story.js?v=10";
+import {World,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,TILE,COLS,ROWS,drawSprite} from "./environment.js?v=10";
+import {connect,configured,partiallyConfigured,safeErrorMessage,runnerMeta,maxBudget,projectLimit,projectCount,hasDailyRoom,isDailyWait,removedMinuteWait,expiredReset} from "./client.js?v=10";
+import {RecoveryError,recoveryFor,classify} from "./decision.js?v=10";
+import {exportJSON,exportVideo,verifyArchive,verifyHighlights,eventDuration} from "./chronicle.js?v=10";
 
 // One controller owns one selected world. Firebase keeps all other worlds separate.
 const $=id=>document.getElementById(id);
@@ -55,7 +56,7 @@ function resetMessage(){
  return repairNote||"Interrupted reset detected. Checking saved data; no additional records will be deleted automatically.";
 }
 function wakeDailyWait(){
- if(runner&&isDailyWait(runner.recovery)&&hasDailyRoom(control)){runner.recovery=null;runner.failureStreak=0;renderKey=libraryKey="";}
+ if(runner&&(removedMinuteWait(runner.recovery)||isDailyWait(runner.recovery)&&hasDailyRoom(control))){runner.recovery=null;runner.failureStreak=0;renderKey=libraryKey="";}
 }
 async function repairReset(force=false){
  if(local||!store||!admin()||!control.resetting||resetInProgress||repairBusy||(!force&&Date.now()<repairNext))return;
@@ -102,9 +103,11 @@ function syncControls(){
  $("projectLimitSection").hidden=local||!allowed;
  $("projectBudgetApply").disabled=!allowed||local||!store||locked||repairBusy||resetInProgress;
  $("projectBudget").disabled=!allowed||local||resetInProgress;
+ $("unlimitedAI").disabled=!allowed||!selected||!canRun||locked||control.resetting||active&&runnerId!==selected;
  text("projectUsage",projectCount(control)+" / "+(projectLimit(control)===0?"provider-only":projectLimit(control))+" AI calls used this UTC day.");
  if(!projectBudgetDirty&&document.activeElement!==$("projectBudget"))$("projectBudget").value=String(projectLimit(control));
  $("video").disabled=!allowed||!selected||locked||!!control.resetting;$("json").disabled=$("video").disabled;
+ $("finalDownload").hidden=!allowed||!w||w.status==="living";$("finalDownload").disabled=$("video").disabled;
  $("loadOlder").disabled=locked;$("loadOlder").hidden=local||!(olderCursor===undefined?cursor:olderCursor);
  $("brain").querySelector('[value="ai"]').disabled=local||brokenConfig;
 }
@@ -118,7 +121,7 @@ function statusOf(id,w){if(w?.status==="fallen")return ["Fallen","fallen"];if(w?
 function progressOf(w){return w?Math.min(100,Math.max(0,w.activeMs/(w.settings.days*w.settings.dayMinutes*60000)*100)):0}
 function renderLibrary(){
  const items=allItems(),query=$("search").value.trim().toLowerCase(),w=current();
- const signature=JSON.stringify([items.map(x=>[x.id,x.status,x.updatedAt?.toMillis?.()||x.updatedAt,x.snapshot?.seq]),selected,query,admin(),running,runnerId,Math.floor(progressOf(w)),w?.day,opsLocked(),statusMeta(selected,w),control.activeId,control.resetting]);
+ const signature=JSON.stringify([items.map(x=>[x.id,x.status,x.updatedAt?.toMillis?.()||x.updatedAt,x.snapshot?.seq]),selected,query,admin(),running,runnerId,Math.floor(progressOf(w)),Math.round(lifeValue(w)),w?.day,opsLocked(),statusMeta(selected,w),control.activeId,control.resetting]);
  if(signature===libraryKey)return;libraryKey=signature;text("simulationCount",items.length+" "+(items.length===1?"kingdom":"kingdoms"));
  const cards=items.filter(x=>!query||x.name.toLowerCase().includes(query)).map(item=>{
   const snapshot=item.id===selected&&w?w:itemWorld(item),[label,status]=statusOf(item.id,snapshot||item),card=make("article","simulation-card"+(item.id===selected?" selected":""));card.dataset.id=item.id;
@@ -126,7 +129,8 @@ function renderLibrary(){
   const top=make("div","sim-top"),name=make("div","sim-name",item.name),badge=make("span","sim-status",label);badge.dataset.status=status;top.append(name,badge);
   const meta=make("div","sim-meta",(snapshot?"Day "+snapshot.day+" / "+snapshot.settings.days+" · ":"")+(MODES[item.mode]||MODES[snapshot?.settings?.mode]||"Kingdom"));
   const bar=make("div","sim-progress"),fill=make("div");fill.style.width=progressOf(snapshot)+"%";bar.append(fill);open.append(top,meta,bar);
-  const controls=make("div","sim-archive"),download=make("button","",admin()?"Download video":"Download video · admin");download.type="button";download.disabled=opsLocked();download.setAttribute("aria-label","Download video for "+item.name);download.append(make("span","", "↓"));download.addEventListener("click",()=>void perform(()=>authGate(()=>startExport(item.id,"video"))));controls.append(download);card.append(open);if(admin())card.append(controls);return card;
+  if(snapshot){const life=lifeValue(snapshot),mini=make("div","mini-life"),line=make("div","mini-life-label"),meter=make("div","mini-life-track"),value=make("div");mini.dataset.band=lifeBand(life);line.append(make("span","","Kingdom life"),make("strong","",Math.round(life)+"%"));value.style.width=life+"%";meter.append(value);mini.append(line,meter);open.append(mini);}
+  const controls=make("div","sim-archive"),download=make("button","",snapshot?.status==="completed"||snapshot?.status==="fallen"?"Download final highlights":"Download highlights");download.type="button";download.disabled=opsLocked();download.setAttribute("aria-label","Download highlights for "+item.name);download.append(make("span","", "↓"));download.addEventListener("click",()=>void perform(()=>authGate(()=>startExport(item.id,"video"))));controls.append(download);card.append(open);if(admin())card.append(controls);return card;
  });
  $("simulationList").replaceChildren(...(cards.length?cards:[make("p","list-empty",query?"No matching kingdoms.":brokenConfig?"Complete the Firebase configuration.":"No simulations yet.")]));
  syncControls();
@@ -218,22 +222,22 @@ function drawPortrait(canvas,p,king=false){const c=canvas.getContext("2d");c.cle
 function portrait(p,king=false){const c=make("canvas","portrait");c.width=48;c.height=56;c.setAttribute("aria-hidden","true");drawPortrait(c,p,king);return c}
 function meter(label,value,color="#80c69e"){const outer=make("div","profile-bar"),row=make("div","bar-label"),bar=make("div","health-meter"),fill=make("span");row.append(make("span","",label),make("strong","",percent(value)+"%"));fill.style.width=percent(value)+"%";fill.style.background=color;bar.append(fill);outer.append(row,bar);return outer}
 function renderPeople(w){
- const signature=JSON.stringify([chosen,w.king,Object.values(w.residents).map(a=>[a.id,a.present,a.alive,roomAt(a.x,a.y),a.task?.action,a.task?.source,w.pendingActor===a.id,percent(a.health),percent(a.energy),percent(a.hunger),percent(a.mood)]),w.roles,w.activeSpeech?.actor]);if(signature===profileKey)return;profileKey=signature;
+ const signature=JSON.stringify([chosen,w.king,Object.values(w.residents).map(a=>[a.id,a.present,a.alive,roomAt(a.x,a.y),a.task?.action,a.task?.source,a.queuedSteps??a.plan?.length,a.goal,w.pendingActor===a.id,percent(a.health),percent(a.energy),percent(a.hunger),percent(a.mood)]),w.roles,w.coverage,w.activeSpeech?.actor]);if(signature===profileKey)return;profileKey=signature;
  const present=PEOPLE.filter(p=>w.residents[p.id]?.present);text("population",present.filter(p=>w.residents[p.id].alive).length+" alive · "+present.length+" arrived");
  const list=PEOPLE.map(p=>{
   const a=w.residents[p.id];if(!a)return null;
   const el=make("button","resident"+(chosen===p.id?" selected":"")+(!a.alive?" dead":"")+(!a.present?" absent":""));el.type="button";el.setAttribute("aria-pressed",String(chosen===p.id));el.addEventListener("click",()=>{chosen=p.id;profileKey=renderKey="";render()});
   const info=make("div","resident-info"),name=make("div","resident-name");name.append(make("b","",p.short));if(w.king===p.id)name.append(make("span","resident-crown","♛"));
-  const location=ROOM[roomAt(a.x,a.y)]?.name||"Corridor",activity=!a.present?"Awaiting arrival":!a.alive?"Deceased":titleCase(a.task?.action|| (w.activeSpeech?.actor===p.id?"speaking":w.pendingActor===p.id?"thinking":"idle"))+" · "+location+(a.task?.source==="routine"?" · routine":"");
-  info.append(name,make("span","task-label",activity));if(a.alive&&a.present){const b=make("div","health-meter"),f=make("span");f.style.width=percent(a.health)+"%";f.style.background=a.health<30?"#d28279":p.color;b.append(f);info.append(b)}
+  const location=ROOM[roomAt(a.x,a.y)]?.name||"Corridor",activity=!a.present?(w.status==="living"?"Awaiting arrival":"Did not arrive"):!a.alive?"Deceased":titleCase(a.task?.action|| (w.activeSpeech?.actor===p.id?"speaking":w.pendingActor===p.id?"thinking":"idle"))+" · "+location+(a.task?.source==="routine"?" · routine":a.task?.source==="ai-plan"?" · AI plan":"");
+  info.append(name,make("span","task-label",activity));if(a.goal&&(a.task?.source==="ai-plan"||(a.queuedSteps??a.plan?.length)>0))info.append(make("span","task-label",a.goal+" · "+(a.queuedSteps??a.plan?.length??0)+" queued"));if(a.alive&&a.present){const b=make("div","health-meter"),f=make("span");f.style.width=percent(a.health)+"%";f.style.background=a.health<30?"#d28279":p.color;b.append(f);info.append(b)}
   el.append(portrait(p,w.king===p.id),info,make("strong","health-value",a.alive&&a.present?percent(a.health)+"%":"—"));return el;
  });$("residents").replaceChildren(...list.filter(Boolean));
  const p=BY_ID[chosen]||PEOPLE[0],a=w.residents[p.id],lead=make("div","profile-lead"),bio=make("div");bio.append(make("h3","",p.name),make("p","",p.title+" · Age "+p.age));lead.append(portrait(p,w.king===p.id),bio);
- const details=make("div","profile-detail"),held=Object.entries(w.roles).filter(([,id])=>id===p.id).map(([role])=>ROLES[role]);
+ const details=make("div","profile-detail"),held=[...Object.entries(w.roles).filter(([,id])=>id===p.id).map(([role])=>ROLES[role]),...Object.entries(w.coverage||{}).filter(([role,id])=>id===p.id&&!w.roles[role]).map(([role])=>"Acting "+ROLES[role].toLowerCase())];
  details.append(make("strong","",a?.present?(a.alive?"Living resident":"Deceased"):"Not yet arrived"),make("p","",held.length?held.join(" · "):"No current duties"));
  const bars=make("div","profile-bars");if(a?.present&&a.alive)bars.append(meter("Health",a.health,"#80c69e"),meter("Energy",a.energy,"#d1bc7f"),meter("Hunger",a.hunger,"#d08d71"),meter("Mood",a.mood,"#9baccd"));
  $("profileBody").replaceChildren(lead,details,bars);$("locateResident").disabled=!a?.alive||!a?.present;
- $("roles").replaceChildren(...Object.entries(w.roles).map(([role,id])=>roleRow(ROLES[role],BY_ID[id]?.short||"Vacant",!id)));
+ $("roles").replaceChildren(...Object.entries(w.roles).map(([role,id])=>roleRow(ROLES[role],BY_ID[id]?.short||(BY_ID[w.coverage?.[role]]?BY_ID[w.coverage[role]].short+" (acting)":"Vacant"),!id&&!w.coverage?.[role])));
 }
 function roleRow(label,value,warning=false){const r=make("div","role");r.append(make("span","",label),make("b",warning?"vacant":"",value));return r}
 function renderDialogue(w){
@@ -241,7 +245,7 @@ function renderDialogue(w){
  const state=active?"Speaking":waiting?"Listening pause":s?"Last statement":w.meeting?"Gathering":"Conversation";
  const key=JSON.stringify([s?.actor,s?.text,s?.to,state,w.lastEvent,w.meeting?.topic,w.king]);
  if(key!==speechKey){speechKey=key;text("dialogueState",state);$("speechDot").classList.toggle("speaking",active);text("speaker",p?.name||"The kingdom");text("speech",s?.text||w.lastEvent||"Waiting for the kingdom to awaken.");text("listener",s?.to?"Addressing "+BY_ID[s.to]?.name+(waiting?" · Waiting for response":""):w.meeting?"Meeting: "+w.meeting.topic:"Waiting for a conversation");drawPortrait($("speakerPortrait"),p,w.king===p?.id)}
- const remaining=active?Math.max(0,(s.until-w.speechClock)/1000):0;text("speechTimer",active?Math.ceil(remaining)+"s remaining":waiting?"Listening…":"");$("speechProgress").style.width=active?Math.min(100,remaining/Math.max(8,(s.text.split(/\s+/).length*.43+1.5))*100)+"%": "0%";
+ const remaining=active?Math.max(0,(s.until-w.speechClock)/1000):0;text("speechTimer",active?Math.ceil(remaining)+"s remaining":waiting?"Listening…":"");$("speechProgress").style.width=active?Math.min(100,remaining/(Number(s.duration)>0?s.duration/1000:Math.max(8,s.text.split(/\s+/).length*.43+1.5))*100)+"%": "0%";
 }
 function renderHistory(w){
  const recent=w.recent||[],key=JSON.stringify([selected,historyFilter,w.seq,recent.length]);if(key===historyKey)return;historyKey=key;
@@ -251,13 +255,19 @@ function renderHistory(w){
 }
 function render(){
  const w=current();$("emptyWorld").hidden=!!w;$("worldView").hidden=!w;$("inspector").hidden=!w;if(!w){renderLibrary();return}
- const key=JSON.stringify([selected,w.seq,w.tick,w.status,chosen,running,w.world,w.calls,admin(),w.settings.budget,statusMeta(selected,w),control.activeId,control.resetting]);if(key===renderKey){return}renderKey=key;
+ const key=JSON.stringify([selected,w.seq,w.tick,w.status,chosen,running,w.world,w.calls,admin(),w.settings.budget,w.coverage,w.story,statusMeta(selected,w),control.activeId,control.resetting]);if(key===renderKey){return}renderKey=key;
  text("worldName",w.settings.name);text("modeName",MODES[w.settings.mode]);text("era","Day "+w.day+" of "+w.settings.days);text("brainLabel",w.settings.brain==="ai"?"Firebase AI Logic":"Rules demo");
  const [label,state]=statusOf(selected,w);
  $("status").dataset.status=state;$("status").replaceChildren(make("i"),document.createTextNode(label));const progress=progressOf(w);$("progress").style.width=progress+"%";text("durationText",humanTime(w.activeMs/60000)+" elapsed · "+humanTime(w.settings.days*w.settings.dayMinutes)+" total");text("elapsedText",Math.floor(progress)+"% complete");
+ const life=lifeValue(w),band=lifeBand(life),story=chapter(w),risk=lifeReasons(w),ended=w.status!=="living",roundedLife=Math.round(life);
+ $("lifePanel").dataset.band=band;$("lifeFill").style.width=life+"%";$("lifeTrack").setAttribute("aria-valuenow",String(roundedLife));text("lifePercent",roundedLife+"%");text("lifeState",LIFE_LABELS[band]);
+ const delta=Number(w.world.lifeDelta)||0;text("lifeTrend",ended?"Final condition":delta>.001?"Recovering":delta<-.001?"Declining":"Stable");text("lifeReasons",risk.length?risk.join(" · "):"The kingdom's vital systems are holding.");
+ text("chapterTitle",story.title);text("chapterText",story.text);
+ $("endingPanel").hidden=!ended;$("endingPanel").dataset.outcome=w.status;
+ if(ended){text("endingTitle",w.status==="fallen"?"The kingdom has fallen":"The era is complete");text("endingText",w.recent?.slice().reverse().find(e=>e.type==="ending")?.text||story.text);}
  const metrics=[["▦","Food",w.world.food,w.world.food<6?"danger":""],["✳","Crops",w.world.produce,""],["◈","Stability",percent(w.world.stability)+"%",w.world.stability<30?"danger":"good"],["♥","Morale",percent(w.world.morale)+"%",w.world.morale<30?"danger":""],["☁","Weather",titleCase(w.world.weather),w.world.weather==="storm"?"danger":""]];
  $("stats").replaceChildren(...metrics.map(([symbol,label,value,level])=>{const e=make("div","stat"),head=make("div","stat-head");head.append(make("span","stat-icon",symbol),make("span","",label));e.dataset.level=level;e.append(head,make("strong","",value));return e}));
- $("conditions").replaceChildren(roleRow("Power",w.world.power?"Operational":"Outage",!w.world.power),roleRow("Castle",w.world.secure?"Secured":"Exposed",!w.world.secure),roleRow("Equipment damage",w.world.damage,w.world.damage>0),roleRow("Partnership",BY_ID[w.world.partner]?.short||"None"),roleRow("AI calls",w.calls?.count+"/"+w.settings.budget),roleRow("Runner",statusOf(selected,w)[0]));
+ $("conditions").replaceChildren(roleRow("Power",w.world.power?"Operational":"Outage",!w.world.power),roleRow("Castle",w.world.secure?"Secured":"Exposed",!w.world.secure),roleRow("Equipment damage",w.world.damage,w.world.damage>0),roleRow("Partnership",BY_ID[w.world.partner]?.short||"None"),roleRow("AI calls",w.calls?.count+"/"+(w.settings.budget===0?"∞":w.settings.budget)),roleRow("Runner",statusOf(selected,w)[0]));
  renderPeople(w);renderDialogue(w);renderHistory(w);renderLibrary();syncControls();
 }
 function focusResident(id){const a=current()?.residents[id];if(!a?.present||!a.alive)return;view.zoom=2.35;const r=$("castle").getBoundingClientRect(),fit=Math.min(r.width/(COLS*TILE),r.height/(ROWS*TILE));view.pan={x:(COLS/2*TILE-(a.x+.5)*TILE)*fit*view.zoom,y:(ROWS/2*TILE-(a.y+.5)*TILE)*fit*view.zoom};text("cameraState","Focused on "+BY_ID[id].short)}
@@ -278,7 +288,7 @@ function tick(){
   if(Date.now()<saveRetryAt)return;
   void saveRunner(manualStop||runner.status!=="living").catch(saveFailed);return;
  }
- if(manualStop){if(!runner.pending&&!savePromise)void saveRunner(true).catch(saveFailed);return;}
+ if(manualStop){if((!runner.pending||runner.status!=="living")&&!savePromise)void saveRunner(true).catch(saveFailed);return;}
  if(!running)return;
  if(runner.status==="living"){
   const target=runner;
@@ -286,7 +296,7 @@ function tick(){
   catch(e){if(runner===target)target.recovery=recoveryFor(e,1);}
   lastMove=performance.now();
  }
- if(runner.status!=="living"&&!runner.pending&&!savePromise){manualStop=true;running=false;releaseWake();void saveRunner(true).then(()=>notice("Kingdom ended. Archive saved.")).catch(saveFailed);return;}
+ if(runner.status!=="living"&&!savePromise){manualStop=true;running=false;releaseWake();void saveRunner(true).then(()=>notice("Kingdom ended. Final highlight reel is ready to generate.")).catch(saveFailed);return;}
  const elapsed=performance.now()-lastSave,meta=runnerMeta(runner),changed=lastSavedState!==meta.state+":"+(meta.until||0);
  if(!savePromise&&(elapsed>30000||runner.outbox.length&&elapsed>15000||changed&&elapsed>5000))void saveRunner().catch(saveFailed);
 }
@@ -294,36 +304,46 @@ function updateCreateForm(){
  const descriptions={balanced:"The brothers balance survival, work and relationships.",survival:"Start with scarcity and damaged infrastructure.",succession:"A divided court tests the crown and its succession.",witch:"The newcomer may change the kingdom's relationships."};
  text("modeDescription",descriptions[$("mode").value]||"");const days=Math.max(1,Math.min(365,+$("days").value||1));$("arrival").max=days;if(+$("arrival").value>days)$("arrival").value=days;
  text("runtimeEstimate",humanTime(days*(+$("pace").value||10)));
- text("engineHint",$("brain").value==="ai"?"Independent AI decisions. Project daily usage is adjustable in God Control; provider limits still apply. New AI decisions retry in the background; routine activity continues.":"Procedural demo only, no model calls.");
+ text("engineHint",$("brain").value==="ai"?"Gemini plans actions and conversations; the rules engine executes them. Zero removes app-specific daily caps; provider quotas still apply.":"Procedural demo only, no model calls.");
 }
 function openCreate(){return authGate(()=>{
  if(opsLocked())throw Error("Wait for the current operation to finish.");
  if(control.resetting){show($("adminDialog"));notice("Creation is locked by the interrupted data reset. Use the recovery controls below.");$("resetRecovery").scrollIntoView({block:"nearest",behavior:"smooth"});void repairReset(true);return;}
  if($("adminDialog").open)$("adminDialog").close();text("createNotice","");$("brain").value=local?"demo":"ai";updateCreateForm();show($("createDialog"));syncControls();
 })}
-async function archiveFor(id,signal){
+async function archiveFor(id,kind,signal){
  signal.throwIfAborted();if(!admin())throw Error("Administrator authentication required.");
- // Commit the current archive cutoff without stopping the loop.
- if(runnerId===id&&runner)await saveRunner();signal.throwIfAborted();
- const snapshot=local?worlds.get(id)?.world.publicSnapshot():await store.get(id);
+ // Commit a stable archive cutoff; a completed world must release its runner.
+ if(runnerId===id&&runner)await saveRunner(runner.status!=="living");signal.throwIfAborted();
+ const snapshot=local?worlds.get(id)?.world.snapshot():await store.archiveState(id);
  if(!snapshot)throw Error("Simulation not found.");
- const cutoff=snapshot.seq,records=local?worlds.get(id).archive.filter(e=>e.seq<=cutoff):await store.events(id,cutoff,signal);
- signal.throwIfAborted();verifyArchive(records,cutoff);return {snapshot,records};
+ const cutoff=snapshot.seq;
+ const allEvents=async()=>local?worlds.get(id).archive.filter(e=>e.seq<=cutoff):await store.events(id,cutoff,signal);
+ if(kind==="json"){const records=await allEvents();signal.throwIfAborted();verifyArchive(records,cutoff);return {snapshot,records};}
+ // V10 maintains a compact index, so a years-long kingdom reads only selected
+ // event documents. Older saves are supported with a one-time history scan.
+ let index=snapshot.highlights,all=null;
+ if(snapshot.highlightCoverageFrom!==1||!Array.isArray(index)||!index.some(e=>e.type==="founding")||(snapshot.status!=="living"&&!index.some(e=>e.type==="ending"))){
+  text("exportMessage","Selecting highlights from older archive…");all=await allEvents();verifyArchive(all,cutoff);index=indexHistory(all);
+ }
+ const seqs=selectHighlights(index.filter(x=>x.seq<=cutoff)).map(x=>x.seq);
+ const records=all?all.filter(e=>seqs.includes(e.seq)):local?worlds.get(id).archive.filter(e=>seqs.includes(e.seq)):await store.highlightEvents(id,seqs,cutoff,signal);
+ signal.throwIfAborted();verifyHighlights(records,seqs,cutoff);return {snapshot,records};
 }
 async function startExport(id,kind){
  if(!admin())return authGate(()=>startExport(id,kind));if(opsLocked())throw Error("Wait for the current operation.");
  const job={id,kind,controller:new AbortController()},signal=job.controller.signal;exportJob=job;syncControls();renderLibrary();
- text("exportTitle",kind==="video"?"Download video":"Download event archive");text("exportName",byId(id)?.name||"Kingdom");text("exportMessage","Fetching the full saved history…");text("exportDetail","The exported history is fixed at the latest saved event.");$("exportProgress").style.width="0%";$("cancelExport").hidden=false;$("cancelExport").disabled=false;$("exportDone").hidden=true;$("closeExport").disabled=false;show($("exportDialog"));
+ text("exportTitle",kind==="video"?"Download highlight reel":"Download event archive");text("exportName",byId(id)?.name||"Kingdom");text("exportMessage",kind==="video"?"Fetching key events…":"Fetching the full saved history…");text("exportDetail",kind==="video"?"Only significant turning points are rendered.":"The exported history is fixed at the latest saved event.");$("exportProgress").style.width="0%";$("cancelExport").hidden=false;$("cancelExport").disabled=false;$("exportDone").hidden=true;$("closeExport").disabled=false;show($("exportDialog"));
  try{
-  const {snapshot,records}=await archiveFor(id,signal);text("exportName",snapshot.settings.name);
+  const {snapshot,records}=await archiveFor(id,kind,signal);text("exportName",snapshot.settings.name);
   const stem=snapshot.settings.name.replace(/[^\p{L}\p{N} _-]/gu,"").trim().replace(/\s+/g,"-")||"battleworld";
-  const name=stem+"-"+id.slice(0,8)+"-day-"+snapshot.day+"-through-"+snapshot.seq;
+  const name=stem+"-"+(kind==="video"?(snapshot.status==="living"?"highlights":"final-highlights"):"archive")+"-"+id.slice(0,8)+"-day-"+snapshot.day+"-through-"+snapshot.seq;
   if(kind==="json"){exportJSON(records,name);$("exportProgress").style.width="100%"}
   else{
-   text("exportMessage","Rendering "+records.length+" events…");text("exportDetail","Estimated video duration: "+humanTime(records.reduce((sum,e)=>sum+Math.max(2000,Math.min(9000,String(e.text).split(/\s+/).length*310+1200)),0)/60000)+". Keep this tab visible; cancel anytime.");
-   await exportVideo(records,name,(n,total)=>{$("exportProgress").style.width=(100*n/total)+"%";text("exportMessage","Rendering event "+n+" of "+total);text("exportDetail",Math.round(n/total*100)+"% complete · Day "+snapshot.day+" cutoff");},{signal,title:snapshot.settings.name});
+   text("exportMessage","Rendering "+records.length+" key events…");text("exportDetail","Estimated video duration: "+Math.ceil(records.reduce((sum,e)=>sum+eventDuration(e),0)/1000)+" seconds. Keep this tab visible; cancel anytime.");
+   await exportVideo(records,name,(n,total)=>{$("exportProgress").style.width=(100*n/total)+"%";text("exportMessage","Rendering highlight "+n+" of "+total);text("exportDetail",Math.round(n/total*100)+"% complete · Day "+snapshot.day+" cutoff");},{signal,title:snapshot.settings.name});
   }
-  text("exportMessage","Download ready.");text("exportDetail","Includes all "+records.length+" recorded events through Day "+snapshot.day+", event "+snapshot.seq+".");
+  text("exportMessage","Download ready.");text("exportDetail",kind==="video"?"Includes "+records.length+" selected key events from "+snapshot.seq+" recorded events through Day "+snapshot.day+".":"Includes all "+records.length+" recorded events through Day "+snapshot.day+", event "+snapshot.seq+".");
  }catch(e){if(signal.aborted){text("exportMessage","Export cancelled.");text("exportDetail","No incomplete video was downloaded.")}else{text("exportMessage","Export failed.");text("exportDetail",safeErrorMessage(e))}}
  finally{exportJob=null;$("cancelExport").hidden=true;$("exportDone").hidden=false;$("closeExport").disabled=false;syncControls();libraryKey="";renderLibrary()}
 }
@@ -335,13 +355,22 @@ button("closeExport",cancelExport);button("cancelExport",cancelExport);button("e
 button("dismissToast",()=>$("toast").hidden=true);button("zoomIn",()=>view.changeZoom(1.25));button("zoomOut",()=>view.changeZoom(.8));button("reset",()=>{view.reset();text("cameraState","Full castle")});button("focus",()=>focusResident(current()?.activeSpeech?.actor||chosen));button("locateResident",()=>focusResident(chosen));
 button("fullscreen",async()=>{if(document.fullscreenElement)await document.exitFullscreen();else if(mapPanel.requestFullscreen)await mapPanel.requestFullscreen();else notice("Fullscreen is unavailable on this browser. Use the zoom controls.")});
 button("run",resume);button("adminRun",resume);button("pause",pause);button("adminPause",pause);
-button("budgetApply",()=>exclusive(async()=>{if(!admin()||!selected)return;const value=maxBudget($("budgetEdit").value);if(runnerId===selected&&runner){runner.settings.budget=value;await saveRunner();notice("Budget updated.");return;}if(local){worlds.get(selected).world.settings.budget=value;localList();display=worlds.get(selected).world.publicSnapshot();}else{await store.setBudget(selected,value);display=await store.get(selected);}renderKey="";notice("Budget updated.");}));
+button("budgetApply",()=>exclusive(async()=>{if(!admin()||!selected)return;const raw=$("budgetEdit").value.trim(),value=Number(raw);if(!raw||!Number.isInteger(value)||value<0||value>10000)throw Error("Enter a whole number from 0 to 10,000.");if(runnerId===selected&&runner){runner.settings.budget=value;if(value===0){runner.nextRegular=runner.nextBrain=runner.nextSocial=runner.tick;}await saveRunner();notice("Budget updated.");return;}if(local){worlds.get(selected).world.settings.budget=value;localList();display=worlds.get(selected).world.publicSnapshot();}else{await store.setBudget(selected,value);display=await store.get(selected);}renderKey="";notice("Budget updated.");}));
 $("projectBudget").addEventListener("input",()=>{projectBudgetDirty=true;});
 button("projectBudgetApply",()=>exclusive(async()=>{
  if(!admin()||local)return;const raw=$("projectBudget").value.trim(),value=Number(raw);
  if(!raw||!Number.isInteger(value)||value<0||value>10000)throw Error("Enter a whole number from 0 to 10,000.");
  await store.setProjectLimit(value);control={...control,dailyLimit:value};projectBudgetDirty=false;wakeDailyWait();syncControls();
- notice(value===0?"Project daily cap removed. Firebase/Gemini provider quotas and minute guard still apply.":"Project daily AI budget changed to "+value+".");
+ notice(value===0?"Project daily cap removed. Firebase/Gemini provider quotas still apply.":"Project daily AI budget changed to "+value+".");
+}));
+button("unlimitedAI",()=>exclusive(async()=>{
+ if(!admin()||!selected||control.resetting)return;
+ if(!local){await store.setProjectLimit(0);control={...control,dailyLimit:0};projectBudgetDirty=false;wakeDailyWait();}
+ if(runnerId===selected&&runner){runner.settings.budget=0;runner.nextRegular=runner.nextBrain=runner.nextSocial=runner.tick;await saveRunner();}
+ else if(local){const w=worlds.get(selected).world;w.settings.budget=0;w.nextRegular=w.nextBrain=w.nextSocial=w.tick;localList();display=w.publicSnapshot();}
+ else{await store.setBudget(selected,0);display=await store.get(selected);}
+ $("budgetEdit").value="0";$("projectBudget").value="0";renderKey=libraryKey="";
+ notice("Battleworld AI caps removed. Provider quotas still apply.");
 }));
 button("retryResetCheck",()=>repairReset(true));
 $("cancelResetConfirmation").addEventListener("input",syncControls);
@@ -365,7 +394,7 @@ button("resetData",()=>exclusive(async()=>{
 }));
 button("eventSend",()=>{if(running&&admin()&&runnerId===selected){runner.event($("eventType").value,$("eventText").value);$("eventText").value="";notice("World event introduced.")}});
 button("customSend",()=>{if(running&&admin()&&runnerId===selected&&$("eventText").value.trim()){runner.event("custom",$("eventText").value);$("eventText").value="";notice("World event introduced.")}});
-button("video",()=>authGate(()=>startExport(selected,"video")));button("json",()=>authGate(()=>startExport(selected,"json")));
+button("video",()=>authGate(()=>startExport(selected,"video")));button("finalDownload",()=>authGate(()=>startExport(selected,"video")));button("json",()=>authGate(()=>startExport(selected,"json")));
 button("historyAll",()=>{historyFilter="all";$("historyAll").classList.add("active");$("historySpeech").classList.remove("active");$("historyAll").setAttribute("aria-pressed","true");$("historySpeech").setAttribute("aria-pressed","false");historyKey=renderKey="";render()});
 button("historySpeech",()=>{historyFilter="speech";$("historySpeech").classList.add("active");$("historyAll").classList.remove("active");$("historySpeech").setAttribute("aria-pressed","true");$("historyAll").setAttribute("aria-pressed","false");historyKey=renderKey="";render()});
 $("search").addEventListener("input",()=>{libraryKey="";renderLibrary()});

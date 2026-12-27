@@ -1,16 +1,17 @@
 // Existing firebase.js is the sole source of public Firebase identifiers.
 // This module intentionally has no direct Gemini key or external runner URL.
 import {CONFIG} from './firebase.js';
-import {World,PEOPLE} from './environment.js?v=9.2';
-import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=9.2';
+import {World,PEOPLE} from './environment.js?v=10';
+import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10';
 const SDK='https://www.gstatic.com/firebasejs/13.5.1/';
-const LEASE=120000, DEFAULT_DAILY=60, MINUTE=6, RESERVED='battleworld-internal-control-v9';
+const LEASE=120000, DEFAULT_DAILY=0, RESERVED='battleworld-internal-control-v9';
 const epoch=c=>Number(c?.epoch)||0;
-export const maxBudget=n=>Math.max(1,Math.min(10000,Math.round(Number(n)||50)));
+export const maxBudget=n=>Math.max(0,Math.min(10000,Number.isFinite(Number(n))?Math.round(Number(n)):0));
 export const projectLimit=c=>Number.isInteger(c?.dailyLimit)&&c.dailyLimit>=0&&c.dailyLimit<=10000?c.dailyLimit:DEFAULT_DAILY;
 export const projectCount=(c,now=Date.now())=>c?.aiDay===new Date(now).toISOString().slice(0,10)?Math.max(0,Number(c.aiCount)||0):0;
 export const hasDailyRoom=(c,now=Date.now())=>projectLimit(c)===0||projectCount(c,now)<projectLimit(c);
 export const isDailyWait=r=>r?.kind==='quota'&&(r.reason==='project-daily'||/^Battleworld daily safety limit reached/i.test(r.message||''));
+export const removedMinuteWait=r=>r?.kind==='quota'&&(r.reason==='project-minute'||/^Battleworld short-term request limit/i.test(r.message||''));
 export const expiredReset=(c,now=Date.now())=>!!c?.resetting&&(!c.resetOwner||Number(c.resetExpires||0)<=now);
 const freshLogin=async user=>{const result=await user.getIdTokenResult(),authTime=Number(result.claims.auth_time);if(!Number.isFinite(authTime)||Date.now()/1000-authTime>900||authTime>Date.now()/1000+60)throw Error('Sign out and sign in again before changing a reset.');};
 
@@ -23,7 +24,7 @@ export function runnerMeta(w,override=null,now=Date.now()){
  if(override)return override;
  if(w.status!=='living')return {state:w.status,message:'Kingdom ended.',until:0,leaseExpires:0};
  if(w.recovery){const aiState=w.recovery.kind==='configuration'?'blocked':w.recovery.kind;return {state:'running',aiState,message:'Castle running. AI: '+w.recovery.message,until:w.recovery.until||0,leaseExpires:now+LEASE};}
- if(w.settings.brain==='ai'&&w.calls.count>=w.settings.budget)return {state:'running',aiState:'quota',message:'Simulated-day AI budget used. Routine tasks and the clock continue; new AI decisions return next simulated day.',until:0,leaseExpires:now+LEASE};
+ if(w.settings.brain==='ai'&&w.settings.budget>0&&w.calls.count>=w.settings.budget)return {state:'running',aiState:'quota',message:'Simulated-day AI budget used. Routine tasks and the clock continue; new AI decisions return next simulated day.',until:0,leaseExpires:now+LEASE};
  return {state:'running',aiState:w.pending?'thinking':'ready',message:w.settings.brain==='demo'?'Rules demo running (no external AI).':w.pending?'Castle running · '+(PEOPLE.find(p=>p.id===w.pendingActor)?.short||'Resident')+' is thinking in the background.':'Castle running · Firebase AI Logic and resident routines.',until:0,leaseExpires:now+LEASE};
 }
 export async function connect(){
@@ -71,7 +72,7 @@ export class Store{
    if(!manual&&c.activeId!==id)throw leaseError();
    const now=Date.now();if(c.owner&&c.owner!==this.token&&c.expires>now||state.lease&&state.lease!==this.token&&state.expires>now)throw leaseError();
    const w=World.restore(JSON.parse(state.snapshot));if(w.status!=='living')throw new RecoveryError('configuration','This kingdom has ended.');
-   w.settings.budget=maxBudget(w.settings.budget);if(manual||isDailyWait(w.recovery)&&hasDailyRoom(c)){w.recovery=null;w.error='';w.failureStreak=0;}
+   w.settings.budget=maxBudget(w.settings.budget);if(manual||removedMinuteWait(w.recovery)||isDailyWait(w.recovery)&&hasDailyRoom(c)){w.recovery=null;w.error='';w.failureStreak=0;}
    const fence=epoch(c)+1,expires=now+LEASE;
    tx.set(this.controlRef(),{activeId:id,owner:this.token,expires,epoch:fence},{merge:true});tx.set(this.privateRef(id),this.privateData(w,this.token,expires));tx.set(this.ref(id),this.publicData(w,runnerMeta(w)));
    return {state:w.snapshot(),fence};
@@ -99,17 +100,16 @@ export class Store{
  async setBudget(id,value){
   this.assertAdmin();const d=this.db;await d.runTransaction(this.firestore,async tx=>{
    const [cs,ss,ps]=await Promise.all([tx.get(this.controlRef()),tx.get(this.privateRef(id)),tx.get(this.ref(id))]);const c=cs.data()||{};ensureReady(c);if(c.activeId===id)throw Error('Change the budget from the active runner tab, or pause first.');if(!ss.exists()||!ps.exists())throw Error('Simulation not found.');
-   const w=World.restore(JSON.parse(ss.data().snapshot));w.settings.budget=maxBudget(value);tx.set(this.privateRef(id),this.privateData(w,'',0));tx.set(this.ref(id),this.publicData(w,{state:'paused',message:'Manually paused.',until:0,leaseExpires:0}));
+   const w=World.restore(JSON.parse(ss.data().snapshot));w.settings.budget=maxBudget(value);if(w.settings.budget===0){w.nextRegular=w.tick;w.nextBrain=w.tick;w.nextSocial=w.tick;}tx.set(this.privateRef(id),this.privateData(w,'',0));tx.set(this.ref(id),this.publicData(w,{state:'paused',message:'Manually paused.',until:0,leaseExpires:0}));
   });
  }
  async reserveAI(id,fence,diagnostic=false){
   this.assertAdmin();const d=this.db;await d.runTransaction(this.firestore,async tx=>{
    const c=(await tx.get(this.controlRef())).data()||{};ensureReady(c);if(!diagnostic)this.owns(c,id,fence);
-   const now=Date.now(),day=new Date(now).toISOString().slice(0,10),count=c.aiDay===day?Number(c.aiCount)||0:0,times=(Array.isArray(c.aiTimes)?c.aiTimes:[]).filter(t=>Number.isFinite(t)&&t>now-60000&&t<=now);
+   const now=Date.now(),day=new Date(now).toISOString().slice(0,10),count=c.aiDay===day?Number(c.aiCount)||0:0;
    const cap=projectLimit(c);if(cap>0&&count>=cap)throw new RecoveryError('quota','Battleworld daily safety limit reached ('+cap+'). Automatically retrying after the next UTC day, or when you raise the daily limit.',nextUTC(now),'project-daily');
-   if(times.length>=MINUTE)throw new RecoveryError('quota','Battleworld short-term request limit reached. Retrying automatically.',Math.min(...times)+60250,'project-minute');
    if(diagnostic&&now-(c.lastDiagnostic||0)<60000)throw new RecoveryError('quota','Wait one minute before another connection test.',c.lastDiagnostic+60000);
-   tx.set(this.controlRef(),{aiDay:day,aiCount:count+1,aiTimes:[...times,now],...(diagnostic?{lastDiagnostic:now}:{expires:now+LEASE})},{merge:true});
+   tx.set(this.controlRef(),{aiDay:day,aiCount:count+1,...(diagnostic?{lastDiagnostic:now}:{expires:now+LEASE})},{merge:true});
   });
  }
  brain(id,fence,w){return makeBrain(this.ai,this.logic,CONFIG.model||'gemini-3.5-flash-lite',()=>this.reserveAI(id,fence),()=>this.assertAdmin(),w);}
@@ -176,6 +176,14 @@ export class Store{
    try{await d.runTransaction(this.firestore,async tx=>{const c=(await tx.get(control)).data()||{};if(c.resetOwner===owner)tx.set(control,{resetOwner:'',resetExpires:0},{merge:true});});}catch{}
    throw new RecoveryError('configuration','Reset incomplete. New runs are locked; retry after connection returns or the two-minute reset lease expires. '+safeErrorMessage(e));
   }
+ }
+ async archiveState(id){
+  this.assertAdmin();const doc=await this.db.getDocFromServer(this.privateRef(id));if(!doc.exists())throw Error("Saved simulation state not found.");return JSON.parse(doc.data().snapshot);
+ }
+ async highlightEvents(id,seqs,cutoff,signal){
+  this.assertAdmin();if(!Array.isArray(seqs)||seqs.length>32||!seqs.length||seqs.some(n=>!Number.isSafeInteger(n)||n<1||n>cutoff))throw Error("Invalid highlight index.");
+  const out=[];for(let i=0;i<seqs.length;i+=6){signal?.throwIfAborted();const batch=await Promise.all(seqs.slice(i,i+6).map(async seq=>{const doc=await this.db.getDocFromServer(this.eventRef(id,seq));if(!doc.exists())throw Error("A saved highlight is missing. No partial video was produced.");const e=doc.data();if(e.seq!==seq)throw Error("A saved highlight has an invalid sequence.");return {...e,frame:JSON.parse(e.frame)};}));out.push(...batch);}
+  signal?.throwIfAborted();return out;
  }
  async events(id,cutoff,signal){
   this.assertAdmin();const d=this.db,ref=d.collection(this.firestore,'simulations',id,'events'),out=[];let last=null;

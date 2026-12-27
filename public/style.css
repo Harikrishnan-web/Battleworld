@@ -20,3 +20,20 @@
 .reset-section{border-top-color:#704640!important}.reset-section h3{color:#edaaa1}.reset-section input:focus{outline-color:#edaaa1}.btn.danger{background:#703a35;border-color:#ae7067;color:#fff1e8}.btn.danger:not(:disabled):hover{background:#89453d}#resetStatus:empty{display:none}#resetStatus{overflow-wrap:anywhere}
 
 .reset-recovery{margin:12px 0;padding:12px;border:1px solid #ad814b;border-radius:8px;background:#34291e}.reset-recovery h4{margin:0 0 4px;color:#f3c886}.reset-recovery .hint{margin:8px 0}
+
+/* Separate survival from elapsed time and retain the same castle palette. */
+.life-panel{padding:15px 17px;border-radius:var(--radius);border:1px solid #485c49;background:#202f24;--life-color:#88c9a1}
+.life-panel[data-band="strained"],.mini-life[data-band="strained"]{--life-color:#d6b779}
+.life-panel[data-band="critical"],.mini-life[data-band="critical"]{--life-color:#df9975}
+.life-panel[data-band="dying"],.life-panel[data-band="fallen"],.mini-life[data-band="dying"],.mini-life[data-band="fallen"]{--life-color:#e28880}
+.life-panel[data-band="critical"],.life-panel[data-band="dying"],.life-panel[data-band="fallen"]{border-color:#9a5650;background:#322823}
+.life-heading{display:flex;justify-content:space-between;align-items:center;gap:15px}
+.life-heading h2{font-size:19px;color:var(--cream);margin:0 0 3px}
+.life-heading p,.life-panel>p{font-size:11px;color:var(--muted)}
+.life-end{text-align:right;white-space:nowrap}.life-end strong{font-family:Georgia,serif;font-size:30px;font-variant-numeric:tabular-nums;color:var(--life-color);line-height:1}.life-end span{display:block;font-size:11px;color:var(--life-color);margin-top:4px}
+.life-track{height:11px;border-radius:5px;background:#101a14;overflow:hidden;margin:12px 0 8px;border:1px solid #4b5549}
+.life-track>div{height:100%;width:100%;background:var(--life-color);border-radius:4px;transition:width .28s ease,background .2s ease}
+.story-chapter{border-top:1px solid #4a584b;margin-top:12px;padding-top:10px}.story-chapter h3{font:600 16px Georgia,serif;color:var(--gold2);margin-bottom:4px}.story-chapter p{font-size:12px;color:var(--muted);line-height:1.4}
+.ending-panel{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 17px;border-radius:var(--radius);border:1px solid #a68b5b;background:#302e22}.ending-panel[data-outcome="fallen"]{background:#352323;border-color:#95645e}.ending-panel h2{font-family:Georgia,serif;font-size:20px;color:var(--gold2)}.ending-panel p{color:var(--muted);font-size:12px;margin-top:4px}.ending-panel button{flex-shrink:0}
+.mini-life{--life-color:#88c9a1;margin-top:7px}.mini-life-label{display:flex;justify-content:space-between;color:var(--muted);font-size:10px}.mini-life-label strong{color:var(--life-color)}.mini-life-track{background:#15211a;border-radius:4px;height:4px;margin-top:4px;overflow:hidden}.mini-life-track>div{height:100%;border-radius:4px;background:var(--life-color)}
+@media(max-width:500px){.ending-panel{align-items:stretch;flex-direction:column}.ending-panel button{width:100%}.life-panel{padding:12px}.life-end strong{font-size:26px}}
