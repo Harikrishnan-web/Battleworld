@@ -19,7 +19,7 @@ World data: ${JSON.stringify(obs)}`;
 }
 
 export class RecoveryError extends Error{
- constructor(kind,message,until=0){super(message);this.kind=kind;this.until=until;this.code='battleworld-'+kind;}
+ constructor(kind,message,until=0,reason=''){super(message);this.kind=kind;this.until=until;this.reason=reason;this.code='battleworld-'+kind;}
 }
 export const nextUTC=now=>Math.floor(now/86400000+1)*86400000+1000;
 export function classify(error,operation='AI request'){
@@ -34,9 +34,9 @@ export function classify(error,operation='AI request'){
 }
 export function recoveryFor(error,failures=1,now=Date.now()){
  const e=classify(error),kind=e.kind;
- if(kind==='configuration'||kind==='lease')return {kind,message:e.message,until:0};
+ if(kind==='configuration'||kind==='lease')return {kind,message:e.message,until:0,reason:e.reason||''};
  const delay=kind==='quota'?Math.min(900000,60000*2**Math.min(failures-1,4)):Math.min(120000,5000*2**Math.min(failures-1,5));
- return {kind,message:e.message,until:Math.max(now+delay,e.until||0)};
+ return {kind,message:e.message,until:Math.max(now+delay,e.until||0),reason:e.reason||''};
 }
 export function parseDecision(text,purpose){
  let v;try{v=JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g,''));}catch{throw new InvalidAction(purpose);}

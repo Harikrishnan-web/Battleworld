@@ -18,3 +18,5 @@
 
 /* Destructive controls remain distinct from routine kingdom operations. */
 .reset-section{border-top-color:#704640!important}.reset-section h3{color:#edaaa1}.reset-section input:focus{outline-color:#edaaa1}.btn.danger{background:#703a35;border-color:#ae7067;color:#fff1e8}.btn.danger:not(:disabled):hover{background:#89453d}#resetStatus:empty{display:none}#resetStatus{overflow-wrap:anywhere}
+
+.reset-recovery{margin:12px 0;padding:12px;border:1px solid #ad814b;border-radius:8px;background:#34291e}.reset-recovery h4{margin:0 0 4px;color:#f3c886}.reset-recovery .hint{margin:8px 0}

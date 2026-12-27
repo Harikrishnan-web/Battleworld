@@ -54,11 +54,24 @@
  <form id="loginForm" hidden><p class="muted">Sign in with your Firebase administrator account.</p><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit" class="btn gold full">Sign in</button></form>
  <div id="controls" hidden>
   <div class="admin-summary"><div><span class="eyebrow">Selected kingdom</span><strong id="adminWorld">No kingdom selected</strong><p id="runnerState"></p></div><button id="logout" hidden class="btn secondary">Sign out</button></div>
-  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Run</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI call budget per simulated day<input id="budgetEdit" type="number" min="10" max="150" value="50"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
+  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Run</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI call budget per simulated day<input id="budgetEdit" type="number" min="1" max="10000" step="1" value="50"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
   <div class="modal-section"><h3>Influence the world</h3><p class="muted">Introduce a circumstance while the simulation is running.</p><div class="inline-field"><label>Event<select id="eventType"></select></label><button id="eventSend" class="btn gold">Send event</button></div><label>Custom circumstance<input id="eventText" maxlength="180" placeholder="A strange signal reaches the castle…"></label><button id="customSend" class="btn secondary full">Introduce circumstance</button></div>
+  <div id="projectLimitSection" class="modal-section" hidden>
+   <h3>Project AI limit</h3>
+   <div class="inline-field"><label>AI calls per real UTC day<input id="projectBudget" type="number" min="0" max="10000" step="1" value="60"></label><button id="projectBudgetApply" class="btn secondary">Update</button></div>
+   <p id="projectUsage" class="hint" role="status"></p>
+   <p class="hint">Choose any whole number up to 10,000. 0 removes only Battleworld's daily cap. Firebase/Gemini limits and the 6-per-minute guard still apply.</p>
+  </div>
   <div class="modal-section"><button id="testAI" class="btn secondary full">Test AI Connection</button></div><div class="modal-section"><button id="adminCreate" class="btn gold full">＋ Create another simulation</button></div>
   <section id="resetSection" class="modal-section reset-section" hidden>
    <h3>Delete simulation data</h3>
+   <div id="resetRecovery" class="reset-recovery" hidden>
+    <h4>Interrupted reset</h4><p id="resetRecoveryText" class="hint" role="status"></p>
+    <button id="retryResetCheck" class="btn secondary full">Check and unlock if empty</button>
+    <p class="hint">Cancel the interrupted reset to keep all remaining records. Already-deleted records cannot be restored.</p>
+    <label>Type STOP RESET to confirm<input id="cancelResetConfirmation" type="text" maxlength="10" autocomplete="off" spellcheck="false" placeholder="STOP RESET"></label>
+    <button id="cancelReset" class="btn secondary full" disabled>Cancel interrupted reset</button>
+   </div>
    <p class="hint">Permanently stop and delete every saved kingdom, resident memory and event archive. Download any archives you want to keep first. Your Firebase project, account and security settings remain intact.</p>
    <label>Type DELETE ALL SIMULATIONS to confirm<input id="resetConfirmation" type="text" maxlength="22" autocomplete="off" spellcheck="false" placeholder="DELETE ALL SIMULATIONS"></label>
    <button id="resetData" class="btn danger full" disabled>Delete all simulation data</button>
@@ -68,15 +81,15 @@
 </dialog>
 <dialog id="createDialog" class="modal">
  <div class="modal-head"><div><p class="eyebrow">New kingdom</p><h2>Create simulation</h2></div><button id="closeCreate" class="icon-btn" aria-label="Close create dialog">×</button></div>
- <p id="createNotice" class="notice" role="status"></p>
+ <p id="createNotice" class="notice" role="status"></p><p id="createBlocked" class="notice" hidden></p>
  <form id="createForm">
   <label>Kingdom name<input id="name" required maxlength="60" placeholder="Name your kingdom" value="The last kingdom"></label>
   <label>Story mode<select id="mode"></select></label><p class="hint" id="modeDescription"></p>
   <div class="pair"><label>Duration (days)<input id="days" type="number" min="1" max="365" value="7" required></label><label>Real time per simulated day<select id="pace"><option value="10">10 minutes</option><option value="60">1 hour</option><option value="1440">24 hours</option></select></label></div>
   <div class="duration-estimate"><span>Estimated active runtime</span><strong id="runtimeEstimate">1h 10m</strong></div>
   <label>Witch arrives on day (0 = never)<input id="arrival" type="number" min="0" max="7" value="1" required></label>
-  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Firebase AI Logic</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="10" max="150" value="50" required></label></div>
-  <p class="hint" id="engineHint">Firebase AI Logic makes decisions for each resident. Temporary errors recover automatically. One runner, safety limits of 60 AI attempts per UTC day and 6 per minute. Keep an authenticated administrator browser open.</p>
+  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Firebase AI Logic</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="1" max="10000" step="1" value="50" required></label></div>
+  <p class="hint" id="engineHint">Firebase AI Logic makes decisions for each resident. Temporary errors recover automatically. One runner, adjustable project daily limit and 6 attempts per minute. Keep an authenticated administrator browser open.</p>
   <p class="hint">Each kingdom has its own archive. One kingdom runs at a time; all devices view the saved state. Keep the administrator browser open.</p>
   <button id="createSubmit" type="submit" class="btn gold full">Create simulation</button>
  </form>
@@ -88,6 +101,6 @@
  <div class="progress export-progress"><div id="exportProgress"></div></div><p id="exportDetail" class="hint"></p>
  <div class="pair"><button id="cancelExport" class="btn secondary">Cancel export</button><button id="exportDone" class="btn gold" hidden>Done</button></div>
 </dialog>
-<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v9.0</span></footer>
+<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v9.1</span></footer>
 <script type="module" src="boot.js"></script>
 </body></html>

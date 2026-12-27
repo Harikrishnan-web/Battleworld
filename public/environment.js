@@ -87,7 +87,7 @@ const pct=v=>clamp(v);
 const bounded=(v,min,max,fallback)=>Number.isFinite(+v)?Math.round(clamp(+v,min,max)):fallback;
 export function settings(raw={}){
  const days=bounded(raw.days,1,365,7);
- return {name:clean(raw.name,60)||"The last kingdom",mode:Object.hasOwn(MODES,raw.mode)?raw.mode:"balanced",days,dayMinutes:[10,60,1440].includes(+raw.dayMinutes)?+raw.dayMinutes:10,witchDay:bounded(raw.witchDay,0,days,1),budget:bounded(raw.budget,10,2000,150),brain:raw.brain==="ai"?"ai":"demo"};
+ return {name:clean(raw.name,60)||"The last kingdom",mode:Object.hasOwn(MODES,raw.mode)?raw.mode:"balanced",days,dayMinutes:[10,60,1440].includes(+raw.dayMinutes)?+raw.dayMinutes:10,witchDay:bounded(raw.witchDay,0,days,1),budget:bounded(raw.budget,1,10000,50),brain:raw.brain==="ai"?"ai":"demo"};
 }
 export class World {
  constructor(options={}){

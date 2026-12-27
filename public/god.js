@@ -1,5 +1,5 @@
 import {World,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,TILE,COLS,ROWS,drawSprite} from "./environment.js";
-import {connect,configured,partiallyConfigured,safeErrorMessage,runnerMeta} from "./client.js";
+import {connect,configured,partiallyConfigured,safeErrorMessage,runnerMeta,maxBudget,projectLimit,projectCount,hasDailyRoom,isDailyWait,expiredReset} from "./client.js";
 import {RecoveryError,recoveryFor,classify} from "./decision.js";
 import {exportJSON,exportVideo,verifyArchive} from "./chronicle.js";
 
@@ -13,7 +13,7 @@ const titleCase=s=>String(s||"").replace(/_/g," ").replace(/^./,c=>c.toUpperCase
 const local=!configured()&&!partiallyConfigured(),brokenConfig=!configured()&&!local;
 let store=null,selected=null,display=null,runner=null,runnerId=null,running=false,busy=false,savePromise=null,watch=null,liveItems=[],olderItems=[],cursor=null,olderCursor=undefined,chosen="hari",lastMove=0,lastSave=0,exportJob=null,afterLogin=null,historyFilter="all",toastTimer,renderKey="",libraryKey="",historyKey="",profileKey="",speechKey="";
 const worlds=new Map();
-let control={},controlWatch=null,fence=0,saveRecovery=null,saveFailures=0,saveRetryAt=0,manualStop=false,acquiring=false,nextAcquire=0,wake=null,wakePending=false,watchRetryAt=0,resetInProgress=false,lastSavedState="";
+let control={},controlWatch=null,fence=0,saveRecovery=null,saveFailures=0,saveRetryAt=0,manualStop=false,acquiring=false,nextAcquire=0,wake=null,wakePending=false,watchRetryAt=0,resetInProgress=false,lastSavedState="",repairBusy=false,repairNext=0,repairNote="",projectBudgetDirty=false;
 const selectedActive=()=>local?runnerId===selected&&!!runner:control.activeId===selected;
 const activeId=()=>local?runnerId:control.activeId;
 function statusMeta(id,w){
@@ -47,12 +47,39 @@ async function perform(fn){try{await fn()}catch(e){report(e)}}
 const button=(id,fn)=>$(id).addEventListener("click",()=>void perform(fn));
 function show(dialog){if(!dialog.open)dialog.showModal()}
 function authGate(next){if(admin())return next();afterLogin=next;text("notice","Sign in to create, manage or download a kingdom.");show($("adminDialog"));syncControls()}
-async function exclusive(fn){if(opsLocked())throw Error("Wait for the current operation to finish.");busy=true;syncControls();renderLibrary();try{return await fn()}finally{busy=false;syncControls();renderKey="";libraryKey="";renderLibrary()}}
+async function exclusive(fn){if(opsLocked())throw Error("Wait for the current operation to finish.");busy=true;try{syncControls();renderLibrary();return await fn()}finally{busy=false;syncControls();renderKey="";libraryKey="";renderLibrary()}}
+function resetMessage(){
+ if(!control.resetting)return "";
+ if(resetInProgress)return "Deleting data. Keep this tab open.";
+ if(!expiredReset(control)){const seconds=Math.max(1,Math.ceil((Number(control.resetExpires)-Date.now())/1000));return "Previous reset still has a lease. Check again in "+seconds+"s.";}
+ return repairNote||"Interrupted reset detected. Checking saved data; no additional records will be deleted automatically.";
+}
+function wakeDailyWait(){
+ if(runner&&isDailyWait(runner.recovery)&&hasDailyRoom(control)){runner.recovery=null;runner.failureStreak=0;renderKey=libraryKey="";}
+}
+async function repairReset(force=false){
+ if(local||!store||!admin()||!control.resetting||resetInProgress||repairBusy||(!force&&Date.now()<repairNext))return;
+ if(!expiredReset(control)){syncControls();return;}
+ if(!force&&repairNote.startsWith("Saved kingdoms"))return;
+ repairBusy=true;repairNext=Date.now()+10000;syncControls();
+ try{
+  const result=await store.recoverEmptyReset();
+  if(result.state==="clear"||result.state==="recovered"){
+   control={...control,resetting:false,activeId:"",owner:"",expires:0,resetOwner:"",resetExpires:0};
+   repairNote="";$("cancelResetConfirmation").value="";text("resetStatus","Reset lock cleared. You can create a new kingdom.");notice("Reset lock cleared. Create a new kingdom.");
+  }else if(result.state==="remaining"){
+   repairNote="Saved kingdoms remain. Finish deletion using the red button, or cancel the interrupted reset below without deleting more data.";
+  }else{
+   repairNote="A reset still owns the lease. Checking automatically when it expires.";
+  }
+ }catch(e){repairNote="Could not check reset: "+safeErrorMessage(e)+". Retry after checking the connection.";repairNext=Date.now()+30000;}
+ finally{repairBusy=false;renderKey=libraryKey="";syncControls();renderLibrary();}
+}
 function syncControls(){
  const allowed=admin(),w=current(),canRun=!!selected&&w?.status==="living",locked=opsLocked(),active=selectedActive(),meta=statusMeta(selected,w),blocked=meta?.state==='blocked'&&runnerId===selected;
  $("controls").hidden=!allowed;$("loginForm").hidden=allowed||!store;$("logout").hidden=local||!allowed;
  text("adminLabel",allowed?"God control":"Admin sign in");text("adminWorld",w?.settings.name||"No kingdom selected");
- text("runnerState",control.resetting?"Data reset in progress. Finish the reset before running.":activeId()&&activeId()!==selected?"Another kingdom is running. Switch to it to pause.":meta?.message||"No active world");
+ text("runnerState",control.resetting?resetMessage():activeId()&&activeId()!==selected?"Another kingdom is running. Switch to it to pause.":meta?.message||"No active world");
  for(const id of ["run","pause","video","json","newSimulation","emptyCreate"])$(id).hidden=!allowed;
  const canStart=allowed&&canRun&&!locked&&!control.resetting&&(!activeId()||activeId()===selected)&&(!active||blocked);
  $("run").disabled=!canStart;$("adminRun").disabled=!canStart;
@@ -63,7 +90,20 @@ function syncControls(){
  $("resetSection").hidden=local||!allowed;$("resetConfirmation").disabled=!allowed||local||locked;
  $("resetData").disabled=!allowed||local||!store||locked||$("resetConfirmation").value!=="DELETE ALL SIMULATIONS";
  for(const id of ["eventSend","customSend"])$(id).disabled=!allowed||runnerId!==selected||!running||locked||!!saveRecovery||manualStop;
- for(const id of ["newSimulation","emptyCreate","adminCreate","createSubmit"])$(id).disabled=!allowed||locked||brokenConfig||!!control.resetting;
+ for(const id of ["newSimulation","emptyCreate","adminCreate"])$(id).disabled=!allowed||locked||brokenConfig||resetInProgress;
+ $("createSubmit").disabled=!allowed||locked||brokenConfig||!!control.resetting;
+ $("resetRecovery").hidden=!control.resetting;
+ $("retryResetCheck").disabled=!allowed||local||!control.resetting||resetInProgress||repairBusy||!expiredReset(control);
+ $("cancelResetConfirmation").disabled=!allowed||resetInProgress||!expiredReset(control);
+ $("cancelReset").disabled=!allowed||local||locked||resetInProgress||repairBusy||!expiredReset(control)||$("cancelResetConfirmation").value!=="STOP RESET";
+ text("resetRecoveryText",resetMessage());
+ $("createBlocked").hidden=!control.resetting;
+ text("createBlocked",control.resetting?"Creating kingdoms is locked until the interrupted reset is recovered. Open God Control to finish or cancel the reset.":"");
+ $("projectLimitSection").hidden=local||!allowed;
+ $("projectBudgetApply").disabled=!allowed||local||!store||locked||repairBusy||resetInProgress;
+ $("projectBudget").disabled=!allowed||local||resetInProgress;
+ text("projectUsage",projectCount(control)+" / "+(projectLimit(control)===0?"provider-only":projectLimit(control))+" AI calls used this UTC day.");
+ if(!projectBudgetDirty&&document.activeElement!==$("projectBudget"))$("projectBudget").value=String(projectLimit(control));
  $("video").disabled=!allowed||!selected||locked||!!control.resetting;$("json").disabled=$("video").disabled;
  $("loadOlder").disabled=locked;$("loadOlder").hidden=local||!(olderCursor===undefined?cursor:olderCursor);
  $("brain").querySelector('[value="ai"]').disabled=local||brokenConfig;
@@ -103,6 +143,7 @@ async function select(id){if(id===selected)return;await exclusive(()=>switchWorl
 async function create(raw){
  if(!admin())throw Error("Administrator authentication required.");
  await exclusive(async()=>{
+  if(control.resetting)throw Error("Kingdom creation is locked by an interrupted data reset. Open God Control to recover it.");
   const w=new World(raw);let id;
   if(local){id=crypto.randomUUID();worlds.set(id,{world:w,archive:w.outbox.slice(),updatedAt:Date.now()});w.outbox=[];localList()}
   else id=await store.create(w);
@@ -224,8 +265,10 @@ let lastFrame=0,lastZoom=1;
 function animation(now){const w=current();if(w){render();if(!$("worldView").hidden){if(now-lastFrame>33){view.draw(w,now/1000,running&&runnerId===selected?Math.min(1,(now-lastMove)/250):1,chosen);lastFrame=now}if(view.zoom!==lastZoom){lastZoom=view.zoom;text("zoomPercent",Math.round(view.zoom*100)+"%")}}}requestAnimationFrame(animation)}
 function tick(){
  if(resetInProgress)return;
+ if(!local&&admin()&&control.resetting){void repairReset();syncControls();}
  if(!local&&admin()&&!controlWatch&&Date.now()>watchRetryAt){watchRetryAt=Date.now()+10000;startControlWatch();}
  if(!runner){void autoRecover();return;}
+ wakeDailyWait();
  if(!local&&!admin()){dropRunner();return;}
  if(!local&&navigator.onLine===false){if(!saveRecovery){saveRecovery={state:"recovering",message:"Connection lost. Waiting to reconnect automatically.",until:0};saveRetryAt=0;}syncControls();return;}
  if(savePromise)return;
@@ -248,9 +291,13 @@ function updateCreateForm(){
  const descriptions={balanced:"The brothers balance survival, work and relationships.",survival:"Start with scarcity and damaged infrastructure.",succession:"A divided court tests the crown and its succession.",witch:"The newcomer may change the kingdom's relationships."};
  text("modeDescription",descriptions[$("mode").value]||"");const days=Math.max(1,Math.min(365,+$("days").value||1));$("arrival").max=days;if(+$("arrival").value>days)$("arrival").value=days;
  text("runtimeEstimate",humanTime(days*(+$("pace").value||10)));
- text("engineHint",$("brain").value==="ai"?"Characters make independent AI decisions. Provider limits may pause the world.":"Procedural demo only, no model calls.");
+ text("engineHint",$("brain").value==="ai"?"Independent AI decisions. Project daily usage is adjustable in God Control; provider limits still apply. Temporary errors retry automatically.":"Procedural demo only, no model calls.");
 }
-function openCreate(){return authGate(()=>{if(opsLocked())throw Error("Wait for the current operation.");if($("adminDialog").open)$("adminDialog").close();text("createNotice","");$("brain").value=local?"demo":"ai";updateCreateForm();show($("createDialog"));syncControls()})}
+function openCreate(){return authGate(()=>{
+ if(opsLocked())throw Error("Wait for the current operation to finish.");
+ if(control.resetting){show($("adminDialog"));notice("Creation is locked by the interrupted data reset. Use the recovery controls below.");$("resetRecovery").scrollIntoView({block:"nearest",behavior:"smooth"});void repairReset(true);return;}
+ if($("adminDialog").open)$("adminDialog").close();text("createNotice","");$("brain").value=local?"demo":"ai";updateCreateForm();show($("createDialog"));syncControls();
+})}
 async function archiveFor(id,signal){
  signal.throwIfAborted();if(!admin())throw Error("Administrator authentication required.");
  // Commit the current archive cutoff without stopping the loop.
@@ -285,7 +332,23 @@ button("closeExport",cancelExport);button("cancelExport",cancelExport);button("e
 button("dismissToast",()=>$("toast").hidden=true);button("zoomIn",()=>view.changeZoom(1.25));button("zoomOut",()=>view.changeZoom(.8));button("reset",()=>{view.reset();text("cameraState","Full castle")});button("focus",()=>focusResident(current()?.activeSpeech?.actor||chosen));button("locateResident",()=>focusResident(chosen));
 button("fullscreen",async()=>{if(document.fullscreenElement)await document.exitFullscreen();else if(mapPanel.requestFullscreen)await mapPanel.requestFullscreen();else notice("Fullscreen is unavailable on this browser. Use the zoom controls.")});
 button("run",resume);button("adminRun",resume);button("pause",pause);button("adminPause",pause);
-button("budgetApply",()=>exclusive(async()=>{if(!admin()||!selected)return;const value=Math.max(10,Math.min(150,Math.round(+$("budgetEdit").value||50)));if(runnerId===selected&&runner){runner.settings.budget=value;await saveRunner();notice("Budget updated.");return;}if(local){worlds.get(selected).world.settings.budget=value;localList();display=worlds.get(selected).world.publicSnapshot();}else{await store.setBudget(selected,value);display=await store.get(selected);}renderKey="";notice("Budget updated.");}));
+button("budgetApply",()=>exclusive(async()=>{if(!admin()||!selected)return;const value=maxBudget($("budgetEdit").value);if(runnerId===selected&&runner){runner.settings.budget=value;await saveRunner();notice("Budget updated.");return;}if(local){worlds.get(selected).world.settings.budget=value;localList();display=worlds.get(selected).world.publicSnapshot();}else{await store.setBudget(selected,value);display=await store.get(selected);}renderKey="";notice("Budget updated.");}));
+$("projectBudget").addEventListener("input",()=>{projectBudgetDirty=true;});
+button("projectBudgetApply",()=>exclusive(async()=>{
+ if(!admin()||local)return;const raw=$("projectBudget").value.trim(),value=Number(raw);
+ if(!raw||!Number.isInteger(value)||value<0||value>10000)throw Error("Enter a whole number from 0 to 10,000.");
+ await store.setProjectLimit(value);control={...control,dailyLimit:value};projectBudgetDirty=false;wakeDailyWait();syncControls();
+ notice(value===0?"Project daily cap removed. Firebase/Gemini provider quotas and minute guard still apply.":"Project daily AI budget changed to "+value+".");
+}));
+button("retryResetCheck",()=>repairReset(true));
+$("cancelResetConfirmation").addEventListener("input",syncControls);
+button("cancelReset",()=>exclusive(async()=>{
+ if(!admin()||local)return;
+ await store.cancelReset($("cancelResetConfirmation").value);
+ control={...control,resetting:false,activeId:"",owner:"",expires:0,resetOwner:"",resetExpires:0};repairNote="";$("cancelResetConfirmation").value="";
+ text("resetStatus","Interrupted reset cancelled. Remaining records were not deleted. Already-deleted records cannot be restored.");
+ notice("Reset lock cancelled. You can create a new kingdom.");
+}));
 button("testAI",()=>exclusive(async()=>{if(!local&&admin())notice(await store.testAI());}));
 $("resetConfirmation").addEventListener("input",syncControls);
 button("resetData",()=>exclusive(async()=>{
@@ -313,17 +376,19 @@ window.addEventListener("beforeunload",e=>{if(runner&&(running||runner.outbox.le
 function startControlWatch(){
  if(local||!admin()||controlWatch)return;
  try{controlWatch=store.watchControl(c=>{
-  control=c;
+  const wasReset=control.resetting;control=c;
+  if(!c.resetting||!wasReset){repairNote="";repairNext=0;}
+  wakeDailyWait();
   if(runner&&!local&&(c.resetting||c.activeId!==runnerId||c.owner!==store.token||Number(c.epoch)!==fence)){dropRunner();}
-  if(c.resetting)text("resetStatus","Reset incomplete or in progress. Retry with confirmation if the previous reset stopped.");
+  if(c.resetting&&!resetInProgress)text("resetStatus",resetMessage());
   renderKey=libraryKey="";syncControls();render();
-  void autoRecover();
+  void autoRecover();void repairReset();
  },e=>{controlWatch?.();controlWatch=null;watchRetryAt=Date.now()+30000;notice(safeErrorMessage(e),"error");});}
  catch(e){controlWatch=null;watchRetryAt=Date.now()+30000;notice(safeErrorMessage(e),"error");}
 }
 async function init(){
  if(brokenConfig){setConnection("Configuration incomplete","error");notice("Complete existing Firebase configuration values. No live requests have been made.","error");render();syncControls();return}
  if(local){setConnection("Local demo · not synced","demo");$("brain").value="demo";await create({name:"The last kingdom",brain:"demo",days:7,witchDay:1});$("toast").hidden=true;return}
- try{store=await connect();setConnection("Firebase initialized · synchronizing","pending");store.watchAuth(()=>{if(store.admin){startControlWatch();}else{controlWatch?.();controlWatch=null;control={};if(runner)dropRunner();}libraryKey=renderKey="";syncControls();renderLibrary()});store.list((items,next,fromCache)=>{setConnection(fromCache?"Waiting for Firebase sync":"Firebase connected",fromCache?"pending":"online");setList(items,next);},e=>{setConnection("Connection error","error");report(e)});syncControls();render()}catch(e){setConnection("Configuration error","error");report(e);syncControls();render()}
+ try{store=await connect();setConnection("Firebase initialized · synchronizing","pending");store.watchAuth(()=>{if(store.admin){startControlWatch();}else{controlWatch?.();controlWatch=null;control={};repairNote="";repairNext=0;projectBudgetDirty=false;if(runner)dropRunner();}libraryKey=renderKey="";syncControls();renderLibrary()});store.list((items,next,fromCache)=>{setConnection(fromCache?"Waiting for Firebase sync":"Firebase connected",fromCache?"pending":"online");setList(items,next);},e=>{setConnection("Connection error","error");report(e)});syncControls();render()}catch(e){setConnection("Configuration error","error");report(e);syncControls();render()}
 }
 setInterval(tick,250);requestAnimationFrame(animation);void perform(init);

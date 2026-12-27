@@ -4,9 +4,16 @@ import {CONFIG} from './firebase.js';
 import {World,PEOPLE} from './environment.js';
 import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js';
 const SDK='https://www.gstatic.com/firebasejs/13.5.1/';
-const LEASE=120000, DAILY=60, MINUTE=6, RESERVED='battleworld-internal-control-v9';
+const LEASE=120000, DEFAULT_DAILY=60, MINUTE=6, RESERVED='battleworld-internal-control-v9';
 const epoch=c=>Number(c?.epoch)||0;
-const maxBudget=n=>Math.max(10,Math.min(150,Math.round(Number(n)||50)));
+export const maxBudget=n=>Math.max(1,Math.min(10000,Math.round(Number(n)||50)));
+export const projectLimit=c=>Number.isInteger(c?.dailyLimit)&&c.dailyLimit>=0&&c.dailyLimit<=10000?c.dailyLimit:DEFAULT_DAILY;
+export const projectCount=(c,now=Date.now())=>c?.aiDay===new Date(now).toISOString().slice(0,10)?Math.max(0,Number(c.aiCount)||0):0;
+export const hasDailyRoom=(c,now=Date.now())=>projectLimit(c)===0||projectCount(c,now)<projectLimit(c);
+export const isDailyWait=r=>r?.kind==='quota'&&(r.reason==='project-daily'||/^Battleworld daily safety limit reached/i.test(r.message||''));
+export const expiredReset=(c,now=Date.now())=>!!c?.resetting&&(!c.resetOwner||Number(c.resetExpires||0)<=now);
+const freshLogin=async user=>{const result=await user.getIdTokenResult(),authTime=Number(result.claims.auth_time);if(!Number.isFinite(authTime)||Date.now()/1000-authTime>900||authTime>Date.now()/1000+60)throw Error('Sign out and sign in again before changing a reset.');};
+
 export const configured=()=>Boolean(CONFIG.firebaseConfig?.apiKey&&CONFIG.firebaseConfig.authDomain&&CONFIG.firebaseConfig.projectId&&CONFIG.firebaseConfig.appId&&CONFIG.recaptchaSiteKey&&CONFIG.adminUid);
 export const partiallyConfigured=()=>Boolean(Object.values(CONFIG.firebaseConfig||{}).some(Boolean)||CONFIG.recaptchaSiteKey||CONFIG.adminUid);
 export const safeErrorMessage=e=>e instanceof RecoveryError?e.message:e?.code?classify(e,'Firebase request').message:String(e?.message||e||'Unexpected error.').replace(/AIza[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+/g,'[redacted]').replace(/https?:\/\/\S+/g,'[redacted]').slice(0,240);
@@ -49,7 +56,8 @@ export class Store{
  owns(c,id,fence){if(c.resetting||c.activeId!==id||c.owner!==this.token||epoch(c)!==fence)throw leaseError();}
  async create(w){
   this.assertAdmin();w.settings.budget=maxBudget(w.settings.budget);const d=this.db,r=d.doc(d.collection(this.firestore,'simulations')),id=r.id;
-  await d.runTransaction(this.firestore,async tx=>{const c=(await tx.get(this.controlRef())).data()||{};ensureReady(c);tx.set(r,this.publicData(w,{state:'paused',message:'Ready to run.',until:0,leaseExpires:0}));tx.set(this.privateRef(id),this.privateData(w,'',0));for(const e of w.outbox)tx.set(this.eventRef(id,e.seq),{...e,frame:JSON.stringify(e.frame)});});
+  try{await d.runTransaction(this.firestore,async tx=>{const c=(await tx.get(this.controlRef())).data()||{};ensureReady(c);tx.set(r,this.publicData(w,{state:'paused',message:'Ready to run.',until:0,leaseExpires:0}));tx.set(this.privateRef(id),this.privateData(w,'',0));for(const e of w.outbox)tx.set(this.eventRef(id,e.seq),{...e,frame:JSON.stringify(e.frame)});});}
+  catch(e){if(/permission.?denied|403|unauthenticated/i.test(String(e?.code||'')+' '+String(e?.message||'')))throw new RecoveryError('configuration','Creation denied by Firebase. The deployed Spark rules must allow this exact administrator UID to create simulation, private state and event documents. Check App Check as well.');throw e;}
   w.outbox=[];return id;
  }
  async acquire(id,manual=false){
@@ -63,7 +71,7 @@ export class Store{
    if(!manual&&c.activeId!==id)throw leaseError();
    const now=Date.now();if(c.owner&&c.owner!==this.token&&c.expires>now||state.lease&&state.lease!==this.token&&state.expires>now)throw leaseError();
    const w=World.restore(JSON.parse(state.snapshot));if(w.status!=='living')throw new RecoveryError('configuration','This kingdom has ended.');
-   w.settings.budget=maxBudget(w.settings.budget);if(manual){w.recovery=null;w.error='';w.failureStreak=0;}
+   w.settings.budget=maxBudget(w.settings.budget);if(manual||isDailyWait(w.recovery)&&hasDailyRoom(c)){w.recovery=null;w.error='';w.failureStreak=0;}
    const fence=epoch(c)+1,expires=now+LEASE;
    tx.set(this.controlRef(),{activeId:id,owner:this.token,expires,epoch:fence},{merge:true});tx.set(this.privateRef(id),this.privateData(w,this.token,expires));tx.set(this.ref(id),this.publicData(w,runnerMeta(w)));
    return {state:w.snapshot(),fence};
@@ -98,7 +106,7 @@ export class Store{
   this.assertAdmin();const d=this.db;await d.runTransaction(this.firestore,async tx=>{
    const c=(await tx.get(this.controlRef())).data()||{};ensureReady(c);if(!diagnostic)this.owns(c,id,fence);
    const now=Date.now(),day=new Date(now).toISOString().slice(0,10),count=c.aiDay===day?Number(c.aiCount)||0:0,times=(Array.isArray(c.aiTimes)?c.aiTimes:[]).filter(t=>Number.isFinite(t)&&t>now-60000&&t<=now);
-   if(count>=DAILY)throw new RecoveryError('quota','Battleworld daily safety limit reached. Automatically retrying after the next UTC day.',nextUTC(now));
+   const cap=projectLimit(c);if(cap>0&&count>=cap)throw new RecoveryError('quota','Battleworld daily safety limit reached ('+cap+'). Automatically retrying after the next UTC day, or when you raise the daily limit.',nextUTC(now),'project-daily');
    if(times.length>=MINUTE)throw new RecoveryError('quota','Battleworld short-term request limit reached. Retrying automatically.',Math.min(...times)+60000);
    if(diagnostic&&now-(c.lastDiagnostic||0)<60000)throw new RecoveryError('quota','Wait one minute before another connection test.',c.lastDiagnostic+60000);
    tx.set(this.controlRef(),{aiDay:day,aiCount:count+1,aiTimes:[...times,now],...(diagnostic?{lastDiagnostic:now}:{expires:now+LEASE})},{merge:true});
@@ -110,10 +118,41 @@ export class Store{
   const probe={calls:{count:0},settings:{budget:1}},brain=makeBrain(this.ai,this.logic,CONFIG.model||'gemini-3.5-flash-lite',()=>this.reserveAI(null,null,true),()=>this.assertAdmin(),probe);
   const result=await brain.decide(PEOPLE[0],{purpose:'decision',self:{id:PEOPLE[0].id,hunger:15,energy:90},world:{food:20},people:[]});return 'Firebase AI Logic connected. Valid action: '+result.action;
  }
+ async setProjectLimit(value){
+  this.assertAdmin();if(!Number.isInteger(value)||value<0||value>10000)throw Error('Choose a whole number from 0 to 10,000. Zero uses provider quotas only.');
+  const d=this.db;await d.runTransaction(this.firestore,async tx=>{await tx.get(this.controlRef());tx.set(this.controlRef(),{dailyLimit:value},{merge:true});});return value;
+ }
+ // Only clear an abandoned lock automatically when the SERVER confirms no saved roots.
+ // Never delete any records as part of lock recovery.
+ async recoverEmptyReset(){
+  this.assertAdmin();const d=this.db,ref=this.controlRef(),before=(await d.getDocFromServer(ref)).data()||{};
+  if(!before.resetting)return {state:'clear'};
+  if(!expiredReset(before))return {state:'busy',until:before.resetExpires};
+  const roots=await d.getDocsFromServer(d.query(d.collection(this.firestore,'simulations'),d.limit(1)));
+  if(!roots.empty)return {state:'remaining'};
+  return d.runTransaction(this.firestore,async tx=>{
+   const c=(await tx.get(ref)).data()||{};
+   if(!c.resetting)return {state:'clear'};
+   if(epoch(c)!==epoch(before)||c.resetOwner!==before.resetOwner||!expiredReset(c))return {state:'busy',until:c.resetExpires};
+   tx.set(ref,{resetting:false,resetOwner:'',resetExpires:0,activeId:'',owner:'',expires:0,epoch:epoch(c)+1,lastResetAt:Date.now()},{merge:true});
+   return {state:'recovered'};
+  });
+ }
+ // Explicit non-destructive escape if some records remain from a partial reset.
+ async cancelReset(confirmation){
+  this.assertAdmin();if(confirmation!=='STOP RESET')throw Error('Type STOP RESET exactly.');
+  await freshLogin(this.authentication.currentUser);
+  const d=this.db,ref=this.controlRef();
+  return d.runTransaction(this.firestore,async tx=>{
+   const c=(await tx.get(ref)).data()||{};
+   if(!c.resetting)return false;
+   if(!expiredReset(c))throw new RecoveryError('configuration','A reset still holds a live lease. Wait up to two minutes before cancelling.');
+   tx.set(ref,{resetting:false,resetOwner:'',resetExpires:0,activeId:'',owner:'',expires:0,epoch:epoch(c)+1,lastResetCancelledAt:Date.now()},{merge:true});return true;
+  });
+ }
  async resetAll(confirmation,onProgress=()=>{}){
   this.assertAdmin();if(confirmation!=='DELETE ALL SIMULATIONS')throw Error('Type DELETE ALL SIMULATIONS exactly.');
-  const result=await this.authentication.currentUser.getIdTokenResult(),authTime=Number(result.claims.auth_time);
-  if(!Number.isFinite(authTime)||Date.now()/1000-authTime>900||authTime>Date.now()/1000+60)throw Error('Sign out and sign in again before deleting data.');
+  await freshLogin(this.authentication.currentUser);
   const d=this.db,control=this.controlRef(),owner=crypto.randomUUID();
   await d.runTransaction(this.firestore,async tx=>{const c=(await tx.get(control)).data()||{};if(c.resetting&&c.resetOwner&&c.resetExpires>Date.now())throw leaseError();tx.set(control,{activeId:'',owner:'',expires:0,epoch:epoch(c)+1,resetting:true,resetOwner:owner,resetExpires:Date.now()+LEASE},{merge:true});});
   let deleted=0;
