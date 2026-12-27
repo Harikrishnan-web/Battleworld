@@ -2,7 +2,7 @@ import {World,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,T
 import {connect,configured,partiallyConfigured,safeErrorMessage} from "./firebase.js";
 import {exportJSON,exportVideo,verifyArchive} from "./chronicle.js";
 
-// One controller owns one selected world. Firebase keeps all other worlds separate.
+// Local demo uses the browser; live worlds run independently on the cloud.
 const $=id=>document.getElementById(id);
 const text=(id,s)=>{const e=$(id),v=String(s??"");if(e.textContent!==v)e.textContent=v};
 const make=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!=null)e.textContent=value;return e};
@@ -15,6 +15,7 @@ const worlds=new Map();
 const view=new CanvasView($("castle"),id=>{chosen=id;profileKey="";renderKey=""});
 const current=()=>runner&&runnerId===selected?runner:display;
 const admin=()=>local||Boolean(store?.admin);
+const isRunning=w=>local?running:w?.runner?.state==="running";
 const opsLocked=()=>busy||!!exportJob;
 const mapPanel=document.querySelector(".map-panel");
 const byId=id=>allItems().find(x=>x.id===id);
@@ -33,26 +34,33 @@ function show(dialog){if(!dialog.open)dialog.showModal()}
 function authGate(next){if(admin())return next();afterLogin=next;text("notice","Sign in to create, manage or download a kingdom.");show($("adminDialog"));syncControls()}
 async function exclusive(fn){if(opsLocked())throw Error("Wait for the current operation to finish.");busy=true;syncControls();renderLibrary();try{return await fn()}finally{busy=false;syncControls();renderKey="";libraryKey="";renderLibrary()}}
 function syncControls(){
- const allowed=admin(),w=current(),canRun=!!selected&&w?.status==="living",locked=opsLocked();
+ const allowed=admin(),w=current(),canRun=!!selected&&w?.status==="living",locked=opsLocked(),active=isRunning(w);
  $("controls").hidden=!allowed;$("loginForm").hidden=allowed||!store;$("logout").hidden=local||!allowed;
  text("adminLabel",allowed?"God control":"Admin sign in");text("adminWorld",w?.settings.name||"No kingdom selected");
- text("runnerState",runner?(running?"Running in this tab":"Paused — unsaved changes may remain"):(w?.status==="living"?"Ready to resume":w?titleCase(w.status):"No active world"));
- $("run").disabled=!canRun||running||locked;$("adminRun").disabled=!canRun||running||locked;
- $("pause").hidden=!allowed;$("pause").disabled=!runner||locked;$("adminPause").disabled=!runner||locked;
- text("runLabel",allowed?(running?"Running":"Resume"):"Sign in to run");
- $("budgetApply").disabled=!canRun||locked;
- for(const id of ["eventSend","customSend"])$(id).disabled=!allowed||!runner||!running||locked;
- for(const id of ["newSimulation","emptyCreate","adminCreate","createSubmit"])$(id).disabled=locked||brokenConfig;
- $("video").disabled=!selected||locked;$("json").disabled=!selected||locked;
+ text("runnerState",w?.runner?.message||(active?(local?"Local demo running":"Cloud runner active. You may close this tab."):w?.status==="living"?"Ready to resume":w?titleCase(w.status):"No active world"));
+ for(const id of ["run","pause","video","json","newSimulation","emptyCreate"])$(id).hidden=!allowed;
+ $("run").disabled=!allowed||!canRun||active||locked;$("adminRun").disabled=!allowed||!canRun||active||locked;
+ $("pause").disabled=!active||locked;$("adminPause").disabled=!active||locked;
+ text("runLabel",active?"Running":"Resume");
+ $("budgetApply").disabled=!allowed||!canRun||locked;
+ $("resetSection").hidden=local||!allowed;
+ $("resetConfirmation").disabled=!allowed||locked;
+ $("resetData").disabled=!allowed||local||!store||locked||$("resetConfirmation").value!=="DELETE ALL SIMULATIONS";
+ $("testAI").hidden=local;$("testAI").disabled=!allowed||!store||locked;
+ for(const id of ["eventSend","customSend"])$(id).disabled=!allowed||!active||locked;
+ for(const id of ["newSimulation","emptyCreate","adminCreate","createSubmit"])$(id).disabled=!allowed||locked||brokenConfig;
+ $("video").disabled=!allowed||!selected||locked;$("json").disabled=!allowed||!selected||locked;
  $("loadOlder").disabled=locked;$("loadOlder").hidden=local||!(olderCursor===undefined?cursor:olderCursor);
  $("brain").querySelector('[value="ai"]').disabled=local||brokenConfig;
 }
 function allItems(){const merged=new Map();for(const x of olderItems)merged.set(x.id,x);for(const x of liveItems)merged.set(x.id,x);return [...merged.values()].sort((a,b)=>(b.updatedAt?.toMillis?.()||b.updatedAt||0)-(a.updatedAt?.toMillis?.()||a.updatedAt||0))}
 function itemWorld(item){try{return typeof item?.snapshot==="string"?JSON.parse(item.snapshot):item?.snapshot||null}catch{return null}}
 function localList(){liveItems=[...worlds].map(([id,x])=>({id,name:x.world.settings.name,mode:x.world.settings.mode,status:x.world.status,snapshot:x.world.publicSnapshot(),updatedAt:x.updatedAt}));libraryKey="";renderLibrary()}
-function setList(items,next){liveItems=items;cursor=next;libraryKey="";renderLibrary();syncControls();if(!selected&&!busy&&items.length)void perform(()=>select(items[0].id))}
+function clearSelection(){watch?.();watch=null;selected=null;display=null;historyKey=profileKey=renderKey=speechKey=libraryKey="";view.reset();}
+function clearLibrary(){liveItems=[];olderItems=[];cursor=null;olderCursor=undefined;clearSelection();}
+function setList(items,next){liveItems=items;cursor=next;if(!items.length){olderItems=[];olderCursor=undefined;clearSelection();render();}libraryKey="";renderLibrary();syncControls();if(!selected&&!busy&&items.length)void perform(()=>select(items[0].id))}
 function upsertLocalItem(id,w){const item={id,name:w.settings.name,mode:w.settings.mode,status:w.status,snapshot:local?w.publicSnapshot():JSON.stringify(w.publicSnapshot()),updatedAt:Date.now()};liveItems=[item,...liveItems.filter(x=>x.id!==id)];libraryKey=""}
-function statusOf(id,w){if(w?.status==="fallen")return ["Fallen","fallen"];if(w?.status==="completed")return ["Completed","completed"];if(id===runnerId&&running)return ["Running","running"];return ["Living","paused"]}
+function statusOf(id,w){if(w?.status==="fallen")return ["Fallen","fallen"];if(w?.status==="completed")return ["Completed","completed"];if(local&&id===runnerId&&running||w?.runner?.state==="running"||w?.runState==="running")return ["Running","running"];if(w?.runner?.state==="error"||w?.runState==="error")return ["Needs attention","paused"];return ["Paused","paused"]}
 function progressOf(w){return w?Math.min(100,Math.max(0,w.activeMs/(w.settings.days*w.settings.dayMinutes*60000)*100)):0}
 function renderLibrary(){
  const items=allItems(),query=$("search").value.trim().toLowerCase(),w=current();
@@ -64,7 +72,7 @@ function renderLibrary(){
   const top=make("div","sim-top"),name=make("div","sim-name",item.name),badge=make("span","sim-status",label);badge.dataset.status=status;top.append(name,badge);
   const meta=make("div","sim-meta",(snapshot?"Day "+snapshot.day+" / "+snapshot.settings.days+" · ":"")+(MODES[item.mode]||MODES[snapshot?.settings?.mode]||"Kingdom"));
   const bar=make("div","sim-progress"),fill=make("div");fill.style.width=progressOf(snapshot)+"%";bar.append(fill);open.append(top,meta,bar);
-  const controls=make("div","sim-archive"),download=make("button","",admin()?"Download video":"Download video · admin");download.type="button";download.disabled=opsLocked();download.setAttribute("aria-label","Download video for "+item.name);download.append(make("span","", "↓"));download.addEventListener("click",()=>void perform(()=>authGate(()=>startExport(item.id,"video"))));controls.append(download);card.append(open,controls);return card;
+  const controls=make("div","sim-archive"),download=make("button","",admin()?"Download video":"Download video · admin");download.type="button";download.disabled=opsLocked();download.setAttribute("aria-label","Download video for "+item.name);download.append(make("span","", "↓"));download.addEventListener("click",()=>void perform(()=>authGate(()=>startExport(item.id,"video"))));controls.append(download);card.append(open);if(admin())card.append(controls);return card;
  });
  $("simulationList").replaceChildren(...(cards.length?cards:[make("p","list-empty",query?"No matching kingdoms.":brokenConfig?"Complete the Firebase configuration.":"No simulations yet.")]));
  syncControls();
@@ -74,7 +82,7 @@ async function switchWorld(id){
  if(runner)await pauseRunner();
  watch?.();watch=null;selected=id;display=id?itemWorld(byId(id)):null;chosen="hari";historyKey=profileKey=renderKey=speechKey=libraryKey="";view.reset();
  if(id&&local){display=worlds.get(id)?.world.publicSnapshot()||null}
- if(id&&!local)watch=store.watch(id,w=>{if(selected!==id||runnerId===id)return;display=w;renderKey="";syncControls();render()},e=>report(e));
+ if(id&&!local)watch=store.watch(id,w=>{if(selected!==id||runnerId===id)return;if(!w){olderItems=olderItems.filter(x=>x.id!==id);liveItems=liveItems.filter(x=>x.id!==id);clearSelection();}else{display=w;renderKey="";}syncControls();render()},e=>report(e));
  if(display)$("budgetEdit").value=display.settings.budget;
  render();syncControls();renderLibrary();
 }
@@ -86,17 +94,17 @@ async function create(raw){
   const w=new World(raw);let id;
   if(local){id=crypto.randomUUID();worlds.set(id,{world:w,archive:w.outbox.slice(),updatedAt:Date.now()});w.outbox=[];localList()}
   else id=await store.create(w);
-  upsertLocalItem(id,w);await switchWorld(id);display=w.publicSnapshot();renderKey="";$("createDialog").close();notice("Kingdom created. Select Resume to begin.");
+  upsertLocalItem(id,w);await switchWorld(id);display=local?w.publicSnapshot():await store.get(id);renderKey="";$("createDialog").close();notice("Kingdom created. Select Resume to begin.");
  });
 }
 async function resume(){
  if(!admin())return authGate(resume);
- if(!selected||running)return;
+ if(!selected||isRunning(current()))return;
  await exclusive(async()=>{
-  if(!runner){const id=selected;runner=local?worlds.get(id).world:World.restore(await store.acquire(id));runnerId=id}
-  if(runner.status!=="living"){const id=runnerId;if(!local)await store.save(id,runner,true);display=runner.publicSnapshot();runner=null;runnerId=null;throw Error("This kingdom has ended. Create a new simulation.")}
-  runner.error="";runner.brain=runner.settings.brain==="ai"?store.brain():demoBrain;
-  $("budgetEdit").value=runner.settings.budget;display=runner.publicSnapshot();running=true;lastSave=lastMove=performance.now();notice(runner.settings.brain==="ai"?"Live AI Logic active. Keep this tab open.":"Rules demo running. No external AI requests.");
+  if(!local){await store.command("resume",selected);display=await store.get(selected);notice("Cloud runner scheduled. The kingdom continues when all browsers close.");return;}
+  if(!runner){runner=worlds.get(selected).world;runnerId=selected;}
+  if(runner.status!=="living")throw Error("This kingdom has ended.");
+  runner.error="";runner.brain=demoBrain;display=runner.publicSnapshot();running=true;lastSave=lastMove=performance.now();notice("Local rules demo running.");
  });
 }
 async function saveRunner(release=false){
@@ -104,7 +112,7 @@ async function saveRunner(release=false){
  const target=runner,id=runnerId;if(!target||!id)return;
  savePromise=(async()=>{
   if(local){const item=worlds.get(id);item.archive.push(...target.outbox);target.outbox=[];item.updatedAt=Date.now();localList()}
-  else await store.save(id,target,release);
+  else throw Error("Live worlds are saved by the cloud runner.");
   lastSave=performance.now();upsertLocalItem(id,target);
  })();
  try{await savePromise}finally{savePromise=null}
@@ -114,7 +122,7 @@ async function pauseRunner(){
  running=false;syncControls();while(runner?.pending)await sleep(100);
  await saveRunner(true);const target=runner;display=target.publicSnapshot();runner=null;runnerId=null;renderKey=libraryKey="";syncControls();notice("Simulation paused and saved.");
 }
-async function pause(){if(runner)await exclusive(pauseRunner)}
+async function pause(){if(!admin())return;if(!local){if(!selected)return;await exclusive(async()=>{await store.command("pause",selected);display=await store.get(selected);notice("Pause requested. An in-flight batch may finish saving.");});}else if(runner)await exclusive(pauseRunner)}
 function humanTime(minutes){const m=Math.max(0,Math.round(minutes)),days=Math.floor(m/1440),hours=Math.floor(m%1440/60),mins=m%60;return [days?days+"d":"",hours?hours+"h":"",mins?mins+"m":""].filter(Boolean).join(" ")||"0m"}
 function drawPortrait(canvas,p,king=false){const c=canvas.getContext("2d");c.clearRect(0,0,canvas.width,canvas.height);if(p)drawSprite(c,p,canvas.width/2,canvas.height-9,{scale:1.5,king,direction:"down",time:0});else{c.fillStyle="#d7b573";c.font="28px Georgia";c.textAlign="center";c.fillText("♜",canvas.width/2,canvas.height/2+9)}}
 function portrait(p,king=false){const c=make("canvas","portrait");c.width=48;c.height=56;c.setAttribute("aria-hidden","true");drawPortrait(c,p,king);return c}
@@ -153,20 +161,20 @@ function renderHistory(w){
 }
 function render(){
  const w=current();$("emptyWorld").hidden=!!w;$("worldView").hidden=!w;$("inspector").hidden=!w;if(!w){renderLibrary();return}
- const key=JSON.stringify([selected,w.seq,w.tick,w.status,chosen,running,w.world,w.calls,admin(),w.settings.budget]);if(key===renderKey){return}renderKey=key;
- text("worldName",w.settings.name);text("modeName",MODES[w.settings.mode]);text("era","Day "+w.day+" of "+w.settings.days);text("brainLabel",w.settings.brain==="ai"?"Firebase AI Logic":"Rules demo");
- const [label,state]=w.status!=="living"?statusOf(selected,w):running?["Running","running"]:local||runner?["Paused","paused"]:["Shared view","shared"];
+ const key=JSON.stringify([selected,w.seq,w.tick,w.status,chosen,running,w.world,w.calls,admin(),w.settings.budget,w.runner]);if(key===renderKey){return}renderKey=key;
+ text("worldName",w.settings.name);text("modeName",MODES[w.settings.mode]);text("era","Day "+w.day+" of "+w.settings.days);text("brainLabel",w.settings.brain==="ai"?"Cloud Gemini":"Rules demo");
+ const [label,state]=statusOf(selected,w);
  $("status").dataset.status=state;$("status").replaceChildren(make("i"),document.createTextNode(label));const progress=progressOf(w);$("progress").style.width=progress+"%";text("durationText",humanTime(w.activeMs/60000)+" elapsed · "+humanTime(w.settings.days*w.settings.dayMinutes)+" total");text("elapsedText",Math.floor(progress)+"% complete");
  const metrics=[["▦","Food",w.world.food,w.world.food<6?"danger":""],["✳","Crops",w.world.produce,""],["◈","Stability",percent(w.world.stability)+"%",w.world.stability<30?"danger":"good"],["♥","Morale",percent(w.world.morale)+"%",w.world.morale<30?"danger":""],["☁","Weather",titleCase(w.world.weather),w.world.weather==="storm"?"danger":""]];
  $("stats").replaceChildren(...metrics.map(([symbol,label,value,level])=>{const e=make("div","stat"),head=make("div","stat-head");head.append(make("span","stat-icon",symbol),make("span","",label));e.dataset.level=level;e.append(head,make("strong","",value));return e}));
- $("conditions").replaceChildren(roleRow("Power",w.world.power?"Operational":"Outage",!w.world.power),roleRow("Castle",w.world.secure?"Secured":"Exposed",!w.world.secure),roleRow("Equipment damage",w.world.damage,w.world.damage>0),roleRow("Partnership",BY_ID[w.world.partner]?.short||"None"),roleRow("AI calls",w.calls?.count+"/"+w.settings.budget));
+ $("conditions").replaceChildren(roleRow("Power",w.world.power?"Operational":"Outage",!w.world.power),roleRow("Castle",w.world.secure?"Secured":"Exposed",!w.world.secure),roleRow("Equipment damage",w.world.damage,w.world.damage>0),roleRow("Partnership",BY_ID[w.world.partner]?.short||"None"),roleRow("AI calls",w.calls?.count+"/"+w.settings.budget),roleRow("Runner",local?"Local demo":w.runner?.state||"Paused"));
  renderPeople(w);renderDialogue(w);renderHistory(w);renderLibrary();syncControls();
 }
 function focusResident(id){const a=current()?.residents[id];if(!a?.present||!a.alive)return;view.zoom=2.35;const r=$("castle").getBoundingClientRect(),fit=Math.min(r.width/(COLS*TILE),r.height/(ROWS*TILE));view.pan={x:(COLS/2*TILE-(a.x+.5)*TILE)*fit*view.zoom,y:(ROWS/2*TILE-(a.y+.5)*TILE)*fit*view.zoom};text("cameraState","Focused on "+BY_ID[id].short)}
 let lastFrame=0,lastZoom=1;
 function animation(now){const w=current();if(w){render();if(!$("worldView").hidden){if(now-lastFrame>33){view.draw(w,now/1000,running?Math.min(1,(now-lastMove)/250):1,chosen);lastFrame=now}if(view.zoom!==lastZoom){lastZoom=view.zoom;text("zoomPercent",Math.round(view.zoom*100)+"%")}}}requestAnimationFrame(animation)}
 function tick(){
- if(!runner||!running)return;runner.advance(250);lastMove=performance.now();
+ if(!local||!runner||!running)return;runner.advance(250);lastMove=performance.now();
  if(runner.error||runner.status!=="living"){
   running=false;const failed=Boolean(runner.error),message=runner.error||"Simulation ended. Archive saved.";void perform(async()=>{try{await pauseRunner();notice(message,failed?"error":"info")}catch(e){report(e)}});
  }else if((performance.now()-lastSave>15000||(runner.outbox.some(e=>e.type==="speech")&&performance.now()-lastSave>8000))&&!savePromise){
@@ -177,13 +185,13 @@ function updateCreateForm(){
  const descriptions={balanced:"The brothers balance survival, work and relationships.",survival:"Start with scarcity and damaged infrastructure.",succession:"A divided court tests the crown and its succession.",witch:"The newcomer may change the kingdom's relationships."};
  text("modeDescription",descriptions[$("mode").value]||"");const days=Math.max(1,Math.min(365,+$("days").value||1));$("arrival").max=days;if(+$("arrival").value>days)$("arrival").value=days;
  text("runtimeEstimate",humanTime(days*(+$("pace").value||10)));
- text("engineHint",$("brain").value==="ai"?"Characters make independent AI decisions. Provider limits may pause the world.":"Procedural demo only, no model calls.");
+ text("engineHint",$("brain").value==="ai"?"Server-side Gemini decisions. The cloud runner continues with all tabs closed.":"Procedural demo only, no model calls.");
 }
 function openCreate(){return authGate(()=>{if(opsLocked())throw Error("Wait for the current operation.");if($("adminDialog").open)$("adminDialog").close();text("createNotice","");$("brain").value=local?"demo":"ai";updateCreateForm();show($("createDialog"));syncControls()})}
 async function archiveFor(id,signal){
  signal.throwIfAborted();if(!admin())throw Error("Administrator authentication required.");
  // Only pause the world being exported; another selected kingdom is never changed.
- if(runnerId===id&&runner)await pauseRunner();signal.throwIfAborted();
+ if(local&&runnerId===id&&runner)await pauseRunner();signal.throwIfAborted();
  const snapshot=local?worlds.get(id)?.world.publicSnapshot():await store.get(id);
  if(!snapshot)throw Error("Simulation not found.");
  const cutoff=snapshot.seq,records=local?worlds.get(id).archive.filter(e=>e.seq<=cutoff):await store.events(id,cutoff,signal);
@@ -214,23 +222,37 @@ button("closeExport",cancelExport);button("cancelExport",cancelExport);button("e
 button("dismissToast",()=>$("toast").hidden=true);button("zoomIn",()=>view.changeZoom(1.25));button("zoomOut",()=>view.changeZoom(.8));button("reset",()=>{view.reset();text("cameraState","Full castle")});button("focus",()=>focusResident(current()?.activeSpeech?.actor||chosen));button("locateResident",()=>focusResident(chosen));
 button("fullscreen",async()=>{if(document.fullscreenElement)await document.exitFullscreen();else if(mapPanel.requestFullscreen)await mapPanel.requestFullscreen();else notice("Fullscreen is unavailable on this browser. Use the zoom controls.")});
 button("run",resume);button("adminRun",resume);button("pause",pause);button("adminPause",pause);
-button("budgetApply",()=>exclusive(async()=>{if(!admin()||!selected)return;const value=Math.max(10,Math.min(2000,Math.round(+$("budgetEdit").value||150)));if(runner){runner.settings.budget=value;await saveRunner();notice("Budget updated.");return}runner=local?worlds.get(selected).world:World.restore(await store.acquire(selected));runnerId=selected;runner.settings.budget=value;await saveRunner(true);display=runner.publicSnapshot();runner=null;runnerId=null;notice("Budget updated.")}));
-button("eventSend",()=>{if(running&&admin()){runner.event($("eventType").value,$("eventText").value);$("eventText").value="";notice("World event introduced.")}});
-button("customSend",()=>{if(running&&admin()&&$("eventText").value.trim()){runner.event("custom",$("eventText").value);$("eventText").value="";notice("World event introduced.")}});
+button("budgetApply",()=>exclusive(async()=>{if(!admin()||!selected)return;const value=Math.max(10,Math.min(150,Math.round(+$("budgetEdit").value||50)));if(!local){const result=await store.command("budget",selected,{value});notice(result.queued?"Budget update queued for next cloud batch.":"Budget updated.");return;}const w=worlds.get(selected).world;w.settings.budget=value;await saveRunner();display=w.publicSnapshot();notice("Budget updated.");}));
+async function introduceEvent(kind){if(!admin()||!isRunning(current()))return;const textValue=$("eventText").value;if(kind==="custom"&&!textValue.trim())return;if(!local){await store.command("event",selected,{kind,text:textValue});notice("Circumstance queued for the next cloud batch.");}else{runner.event(kind,textValue);notice("World event introduced.");}$("eventText").value="";}
+button("eventSend",()=>exclusive(()=>introduceEvent($("eventType").value)));
+button("customSend",()=>exclusive(()=>introduceEvent("custom")));
+button("testAI",()=>exclusive(async()=>{if(!admin()||local)return;const result=await store.testAI();notice(result.message,result.ok?"info":"error");}));
+$("resetConfirmation").addEventListener("input",syncControls);
+button("resetData",()=>exclusive(async()=>{
+ if(!admin()||local||$("resetConfirmation").value!=="DELETE ALL SIMULATIONS")return;
+ text("resetStatus","Stopping cloud runners and deleting all kingdoms. Please wait…");
+ try{
+  const result=await store.resetAll($("resetConfirmation").value);
+  if(!result?.ok)throw Error("Reset was not confirmed. Check the data and retry.");
+  clearLibrary();$("resetConfirmation").value="";render();renderLibrary();
+  text("resetStatus","All simulation data deleted. Create a new kingdom to start again.");
+  notice("All simulation data deleted. Create a new kingdom.");
+ }catch(e){text("resetStatus",safeErrorMessage(e));throw e;}
+}));
 button("video",()=>authGate(()=>startExport(selected,"video")));button("json",()=>authGate(()=>startExport(selected,"json")));
 button("historyAll",()=>{historyFilter="all";$("historyAll").classList.add("active");$("historySpeech").classList.remove("active");$("historyAll").setAttribute("aria-pressed","true");$("historySpeech").setAttribute("aria-pressed","false");historyKey=renderKey="";render()});
 button("historySpeech",()=>{historyFilter="speech";$("historySpeech").classList.add("active");$("historyAll").classList.remove("active");$("historySpeech").setAttribute("aria-pressed","true");$("historyAll").setAttribute("aria-pressed","false");historyKey=renderKey="";render()});
 $("search").addEventListener("input",()=>{libraryKey="";renderLibrary()});
 button("loadOlder",()=>exclusive(async()=>{const next=olderCursor===undefined?cursor:olderCursor;if(!next)return;const page=await store.older(next);olderItems.push(...page.items);olderCursor=page.cursor;libraryKey="";renderLibrary()}));
 $("loginForm").addEventListener("submit",e=>{e.preventDefault();void perform(async()=>{if(!store)throw Error("Firebase is not connected.");try{await store.login($("email").value,$("password").value);if(!store.admin){await store.logout();throw Error("This account is not the administrator.")}notice("Administrator authenticated.");syncControls();libraryKey="";renderLibrary();const next=afterLogin;afterLogin=null;if(next){$("adminDialog").close();await next()}}finally{$("password").value=""}})});
-button("logout",()=>exclusive(async()=>{if(runner)await pauseRunner();await store.logout();notice("Signed out.")}));
+button("logout",()=>exclusive(async()=>{if(local&&runner)await pauseRunner();await store.logout();$("resetConfirmation").value="";text("resetStatus","");notice("Signed out. Cloud kingdoms continue running.")}));
 $("createForm").addEventListener("submit",e=>{e.preventDefault();void perform(()=>create({name:$("name").value,mode:$("mode").value,days:+$("days").value,dayMinutes:+$("pace").value,witchDay:+$("arrival").value,brain:$("brain").value,budget:+$("budget").value}))});
 for(const id of ["days","pace","mode","brain"])$(id).addEventListener("change",updateCreateForm);
 $("days").addEventListener("input",updateCreateForm);
-window.addEventListener("beforeunload",e=>{if(runner&&(running||runner.outbox.length)||exportJob){e.preventDefault();e.returnValue=""}});
+window.addEventListener("beforeunload",e=>{if(local&&runner&&(running||runner.outbox.length)||exportJob){e.preventDefault();e.returnValue=""}});
 async function init(){
  if(brokenConfig){setConnection("Configuration incomplete","error");notice("Complete all configuration values in firebase.js. No live requests have been made.","error");render();syncControls();return}
  if(local){setConnection("Local demo · not synced","demo");$("brain").value="demo";await create({name:"The last kingdom",brain:"demo",days:7,witchDay:1});$("toast").hidden=true;return}
- try{store=await connect();setConnection("Firebase connected","online");store.watchAuth(()=>{if(!store.admin&&runner){running=false;runner=null;runnerId=null}libraryKey=renderKey="";syncControls();renderLibrary()});store.list(setList,e=>{setConnection("Connection error","error");report(e)});syncControls();render()}catch(e){setConnection("Configuration error","error");report(e);syncControls();render()}
+ try{store=await connect();setConnection("Firebase connected","online");store.watchAuth(()=>{if(local&&!store.admin&&runner){running=false;runner=null;runnerId=null}libraryKey=renderKey="";syncControls();renderLibrary()});store.list(setList,e=>{setConnection("Connection error","error");report(e)});syncControls();render()}catch(e){setConnection("Configuration error","error");report(e);syncControls();render()}
 }
 setInterval(tick,250);requestAnimationFrame(animation);void perform(init);

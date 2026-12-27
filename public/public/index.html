@@ -7,18 +7,18 @@
 </header>
 <main class="layout">
  <aside class="library" aria-label="Simulation library">
-  <div class="library-heading"><div><h2>Simulations</h2><p id="simulationCount" class="muted">Loading kingdoms…</p></div><button id="newSimulation" class="btn gold" aria-label="Create new simulation"><span aria-hidden="true">＋</span> New</button></div>
+  <div class="library-heading"><div><h2>Simulations</h2><p id="simulationCount" class="muted">Loading kingdoms…</p></div><button id="newSimulation" hidden class="btn gold" aria-label="Create new simulation"><span aria-hidden="true">＋</span> New</button></div>
   <div class="library-search"><label for="search" class="sr-only">Find simulation</label><span aria-hidden="true">⌕</span><input type="search" id="search" placeholder="Find a kingdom" autocomplete="off"></div>
   <div id="simulationList" class="simulation-list" aria-live="polite"></div>
   <button id="loadOlder" class="btn secondary" hidden>Load older simulations</button>
   <p id="libraryHint" class="library-hint">Choose a kingdom to view its world and chronicle.</p>
  </aside>
  <section class="stage" aria-label="Selected kingdom">
-  <div id="emptyWorld" class="empty-world" hidden><span aria-hidden="true">♜</span><h1>No kingdom selected</h1><p>Create a simulation to begin, or choose an existing kingdom.</p><button id="emptyCreate" class="btn gold">Create simulation</button></div>
+  <div id="emptyWorld" class="empty-world" hidden><span aria-hidden="true">♜</span><h1>No kingdom selected</h1><p>Choose a kingdom to watch. New simulations can be created through God Control.</p><button id="emptyCreate" hidden class="btn gold">Create simulation</button></div>
   <div id="worldView" hidden>
    <div class="world-heading">
     <div class="world-title"><div class="world-meta"><span id="status" class="status"><i></i>Paused</span><span class="subtle-dot"></span><span id="modeName">The last kingdom</span></div><h1 id="worldName">The last kingdom</h1><div class="world-sub"><span id="era">Day 1 of 7</span><span aria-hidden="true">·</span><span id="brainLabel">Rules demo</span></div></div>
-    <div class="world-actions"><button id="run" class="btn gold"><span aria-hidden="true">▶</span> <span id="runLabel">Resume</span></button><button id="pause" class="btn secondary"><span aria-hidden="true">Ⅱ</span> Pause &amp; save</button><button id="video" class="btn secondary" title="Download full chronicle video"><span aria-hidden="true">↓</span> Video</button></div>
+    <div class="world-actions"><button id="run" hidden class="btn gold"><span aria-hidden="true">▶</span> <span id="runLabel">Resume</span></button><button id="pause" hidden class="btn secondary"><span aria-hidden="true">Ⅱ</span> Pause &amp; save</button><button id="video" hidden class="btn secondary" title="Download full chronicle video"><span aria-hidden="true">↓</span> Video</button></div>
    </div>
    <section class="era-panel" aria-label="Simulation progress">
     <div class="era-line"><span id="durationText">Era progress</span><span id="elapsedText">0% complete</span></div><div class="progress"><div id="progress"></div></div>
@@ -35,7 +35,7 @@
     <div class="speech-progress"><div id="speechProgress"></div></div>
    </section>
    <section class="chronicle panel">
-    <div class="panel-top"><div><h2>Chronicle</h2><p id="chronicleCount">Recent events</p></div><div class="chronicle-actions"><button id="json" class="btn small secondary">↓ JSON</button><button id="historyAll" class="btn small tab active" aria-pressed="true">All</button><button id="historySpeech" class="btn small tab" aria-pressed="false">Dialogue</button></div></div>
+    <div class="panel-top"><div><h2>Chronicle</h2><p id="chronicleCount">Recent events</p></div><div class="chronicle-actions"><button id="json" hidden class="btn small secondary">↓ JSON</button><button id="historyAll" class="btn small tab active" aria-pressed="true">All</button><button id="historySpeech" class="btn small tab" aria-pressed="false">Dialogue</button></div></div>
     <div id="history" class="history" role="log" aria-label="Recent kingdom events"></div>
    </section>
   </div>
@@ -54,9 +54,16 @@
  <form id="loginForm" hidden><p class="muted">Sign in with your Firebase administrator account.</p><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit" class="btn gold full">Sign in</button></form>
  <div id="controls" hidden>
   <div class="admin-summary"><div><span class="eyebrow">Selected kingdom</span><strong id="adminWorld">No kingdom selected</strong><p id="runnerState"></p></div><button id="logout" hidden class="btn secondary">Sign out</button></div>
-  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Resume</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI call budget per simulated day<input id="budgetEdit" type="number" min="10" max="2000" value="150"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
+  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Resume</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI call budget per simulated day<input id="budgetEdit" type="number" min="10" max="150" value="50"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
   <div class="modal-section"><h3>Influence the world</h3><p class="muted">Introduce a circumstance while the simulation is running.</p><div class="inline-field"><label>Event<select id="eventType"></select></label><button id="eventSend" class="btn gold">Send event</button></div><label>Custom circumstance<input id="eventText" maxlength="180" placeholder="A strange signal reaches the castle…"></label><button id="customSend" class="btn secondary full">Introduce circumstance</button></div>
-  <div class="modal-section"><button id="adminCreate" class="btn gold full">＋ Create another simulation</button></div>
+  <div class="modal-section"><button id="testAI" class="btn secondary full">Test AI Connection</button></div><div class="modal-section"><button id="adminCreate" class="btn gold full">＋ Create another simulation</button></div>
+  <section id="resetSection" class="modal-section reset-section" hidden>
+   <h3>Delete simulation data</h3>
+   <p class="hint">Permanently stop and delete every kingdom, resident memory and event archive. Download any archives you want to keep first. Your Firebase project, account and security settings remain intact.</p>
+   <label>Type DELETE ALL SIMULATIONS to confirm<input id="resetConfirmation" type="text" maxlength="22" autocomplete="off" spellcheck="false" placeholder="DELETE ALL SIMULATIONS"></label>
+   <button id="resetData" class="btn danger full" disabled>Delete all simulation data</button>
+   <p id="resetStatus" class="hint" role="status" aria-live="polite"></p>
+  </section>
  </div>
 </dialog>
 <dialog id="createDialog" class="modal">
@@ -68,8 +75,8 @@
   <div class="pair"><label>Duration (days)<input id="days" type="number" min="1" max="365" value="7" required></label><label>Real time per simulated day<select id="pace"><option value="10">10 minutes</option><option value="60">1 hour</option><option value="1440">24 hours</option></select></label></div>
   <div class="duration-estimate"><span>Estimated active runtime</span><strong id="runtimeEstimate">1h 10m</strong></div>
   <label>Witch arrives on day (0 = never)<input id="arrival" type="number" min="0" max="7" value="1" required></label>
-  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Firebase AI Logic</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="10" max="2000" value="150" required></label></div>
-  <p class="hint" id="engineHint">The AI model makes decisions for each resident. Usage limits may pause the simulation.</p>
+  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Cloud Gemini</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="number" min="10" max="150" value="50" required></label></div>
+  <p class="hint" id="engineHint">Cloud Gemini makes decisions for each resident. Provider limits may pause the simulation.</p>
   <p class="hint">Each kingdom has an independent state and event archive. Creating a new one won't delete the previous kingdom.</p>
   <button id="createSubmit" type="submit" class="btn gold full">Create simulation</button>
  </form>
@@ -81,6 +88,6 @@
  <div class="progress export-progress"><div id="exportProgress"></div></div><p id="exportDetail" class="hint"></p>
  <div class="pair"><button id="cancelExport" class="btn secondary">Cancel export</button><button id="exportDone" class="btn gold" hidden>Done</button></div>
 </dialog>
-<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Hosting edition · v5.2</span></footer>
+<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Cloud runner edition · v7.0</span></footer>
 <script type="module" src="god.js"></script>
 </body></html>

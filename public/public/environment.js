@@ -270,11 +270,21 @@ export class World {
   const [a,purpose]=next;this.pending=true;const meeting=this.meeting;this.nextBrain=this.tick+(this.settings.brain==="ai"?9:5);if(purpose==="decision")this.nextRegular=this.tick+Math.max(5,Math.floor(this.settings.dayMinutes*60000/250/this.settings.budget*.85));if(this.settings.brain==="ai")this.calls.count++;
   try{
    const d=await this.brain.decide(BY_ID[a.id],this.observation(a,purpose));
+   this.invalidDecisions=0;
    if(this.status!=="living"||!a.alive||(purpose!=="decision"&&meeting!==this.meeting))return;
    if(purpose==="decision"&&this.busy(a))return;
    const ok=this.apply(a,d,purpose);a.next=this.tick+(ok?8:15);
    if(!ok&&purpose==="conversation"&&this.meeting===meeting){meeting.done.push(a.id);meeting.turn=meeting.joined.find(id=>!meeting.done.includes(id)&&this.residents[id].alive)||null}
-  }catch(err){this.error="Decision service paused: "+clean(err?.message||err,220)}
+  }catch(err){
+   if(err?.code==="invalid-model-action"){
+    this.invalidDecisions=(this.invalidDecisions||0)+1;
+    a.next=this.tick+20;
+    if(purpose==="invitation"&&this.meeting===meeting)meeting.replies[a.id]="unanswered";
+    if(purpose==="conversation"&&this.meeting===meeting){meeting.done.push(a.id);meeting.turn=meeting.joined.find(id=>!meeting.done.includes(id)&&this.residents[id].alive)||null;}
+    this.record("decision-skipped",BY_ID[a.id].short+" received no valid AI decision after a correction attempt.",a.id);
+    if(this.invalidDecisions>=5)this.error="Five consecutive invalid model decisions. Check the model using Test AI Connection.";
+   }else this.error="Decision service paused: "+clean(err?.message||err,220);
+  }
   finally{this.pending=false}
  }
  advance(ms=250){
@@ -315,7 +325,7 @@ export class World {
   }
   if(!this.living.length){this.status="fallen";this.record("ending","The last survivor is gone. The kingdom has fallen.")}
   else if(this.activeMs>=this.duration){this.status="completed";this.record("ending","The allotted era ends with "+this.living.length+" surviving residents.")}
-  else void this.think();
+  else return this.think();
  }
 }
 // A distinctly labeled offline demonstration; never substituted for live AI.
