@@ -1,12 +1,15 @@
-// Fill these PUBLIC identifiers once. Never put a password, service account or Gemini API key here.
-export const CONFIG = {
- firebaseConfig: { apiKey:"", authDomain:"", projectId:"", appId:"" },
- recaptchaSiteKey:"",
- adminUid:"",
- model:"gemini-3.5-flash-lite",
- // Use single-use App Check tokens for each Gemini request. Enable replay enforcement after testing.
- replayProtection:true
+import { initializeApp } from "firebase/app";
+const firebaseConfig = {
+  apiKey: "AIzaSyBed4x7gmy5ixigF5-mq1xUyiFG_isJVy8",
+  authDomain: "battleworld-d6ea4.firebaseapp.com",
+  projectId: "battleworld-d6ea4",
+  storageBucket: "battleworld-d6ea4.firebasestorage.app",
+  messagingSenderId: "181258761710",
+  appId: "1:181258761710:web:a1f7e23cfb3ba3d72e4aff"
 };
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
 const SDK="https://www.gstatic.com/firebasejs/13.5.1/";
 export const configured=()=>Boolean(CONFIG.firebaseConfig.apiKey&&CONFIG.firebaseConfig.authDomain&&CONFIG.firebaseConfig.projectId&&CONFIG.firebaseConfig.appId&&CONFIG.recaptchaSiteKey&&CONFIG.adminUid);
 export const partiallyConfigured=()=>Boolean(Object.values(CONFIG.firebaseConfig).some(Boolean)||CONFIG.recaptchaSiteKey||CONFIG.adminUid);

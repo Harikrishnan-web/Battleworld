@@ -5,7 +5,7 @@ service cloud.firestore {
     // Replace this placeholder. It must be the same UID as public/firebase.js.
     function isAdmin() {
       return request.auth != null
-        && request.auth.uid == "REPLACE_WITH_ADMIN_UID";
+        && request.auth.uid == "gAt41nqluiR71HEITNegX0z39nH3";
     }
 
     // Keep public records narrow; never upload authentication data to this document.
