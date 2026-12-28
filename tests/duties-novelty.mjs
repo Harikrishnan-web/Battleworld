@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {World,BY_ID} from '../public/environment.js?v=10.7';
-import {DUTIES,dutyWindow,dutyRows,renewDuty} from '../public/duties.js?v=10.7';
-import {isRepeat,rememberLine,topicsFor,rememberTopic,freshLine} from '../public/dialogue.js?v=10.7';
-import {advantageScore} from '../public/plot.js?v=10.7';
+import {World,BY_ID} from '../public/environment.js?v=10.8';
+import {DUTIES,dutyWindow,dutyRows,renewDuty} from '../public/duties.js?v=10.8';
+import {isRepeat,rememberLine,topicsFor,rememberTopic,freshLine} from '../public/dialogue.js?v=10.8';
+import {advantageScore} from '../public/plot.js?v=10.8';
 // No model calls or Firebase. Isolate ONE unperformed task while all others are serviced.
 for(const neglected of DUTIES){
  const w=new World({durationMinutes:10,brain:'ai'});w.routine=()=>{};w.startPlot=()=>{};w.scheduleSocial=()=>{};w.advanceNarrative=()=>{};

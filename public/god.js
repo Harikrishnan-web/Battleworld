@@ -1,11 +1,11 @@
-import {dutyRows} from "./duties.js?v=10.7";
-import {DialoguePlayback} from "./playback.js?v=10.7";
-import {BEATS} from "./plot.js?v=10.7";
-import {lifeValue,lifeBand,lifeReasons,LIFE_LABELS,chapter,indexHistory} from "./story.js?v=10.7";
-import {World,parseDuration,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,TILE,COLS,ROWS,drawSprite} from "./environment.js?v=10.7";
-import {connect,configured,partiallyConfigured,safeErrorMessage,runnerMeta,maxBudget,parseBudget,formatBudget,projectLimit,projectCount,hasDailyRoom,isDailyWait,removedMinuteWait,expiredReset,checkpointDue} from "./client.js?v=10.7";
-import {RecoveryError,recoveryFor,classify} from "./decision.js?v=10.7";
-import {ReplayPlayer,verifyArchive,verifyHighlights,selectReplayHighlights} from "./chronicle.js?v=10.7";
+import {dutyRows} from "./duties.js?v=10.8";
+import {DialoguePlayback} from "./playback.js?v=10.8";
+import {BEATS} from "./plot.js?v=10.8";
+import {lifeValue,lifeBand,lifeReasons,LIFE_LABELS,chapter,indexHistory} from "./story.js?v=10.8";
+import {World,parseDuration,PEOPLE,BY_ID,ROOM,roomAt,CanvasView,ROLES,MODES,EVENTS,demoBrain,TILE,COLS,ROWS,drawSprite} from "./environment.js?v=10.8";
+import {connect,configured,partiallyConfigured,safeErrorMessage,runnerMeta,maxBudget,parseBudget,formatBudget,projectLimit,projectCount,hasDailyRoom,isDailyWait,removedMinuteWait,expiredReset,checkpointDue} from "./client.js?v=10.8";
+import {RecoveryError,recoveryFor,classify} from "./decision.js?v=10.8";
+import {ReplayPlayer,verifyArchive,verifyHighlights,selectReplayHighlights} from "./chronicle.js?v=10.8";
 
 // One controller owns one selected world. Firebase keeps all other worlds separate.
 const $=id=>document.getElementById(id);
@@ -89,7 +89,7 @@ function syncControls(){
  text("aiNotice",recovering?meta.message+(remaining?" Retry in "+remaining+"s.":""):"");
  $("aiNotice").hidden=!recovering;
  text("runnerState",control.resetting?resetMessage():activeId()&&activeId()!==selected?"Another kingdom is running. Switch to it to pause.":meta?.message||"No active world");
- for(const id of ["run","pause","replay","newSimulation","emptyCreate"])$(id).hidden=!allowed;
+ for(const id of ["run","pause","newSimulation","emptyCreate"])$(id).hidden=!allowed;
  const canStart=allowed&&canRun&&!locked&&!control.resetting&&(!activeId()||activeId()===selected)&&!active;
  $("run").disabled=!canStart;$("adminRun").disabled=!canStart;
  $("pause").disabled=!allowed||!active||locked||manualStop;$("adminPause").disabled=$("pause").disabled;
@@ -114,8 +114,8 @@ function syncControls(){
  $("unlimitedAI").disabled=!allowed||!selected||!canRun||locked||control.resetting||active&&runnerId!==selected;
  text("projectUsage",projectCount(control)+" / "+formatBudget(projectLimit(control))+" AI calls used this UTC day.");
  if(!projectBudgetDirty&&document.activeElement!==$("projectBudget"))$("projectBudget").value=formatBudget(projectLimit(control));
- $("replay").disabled=!allowed||!selected||locked||!!control.resetting;
- $("finalReplay").hidden=!allowed||!w||w.status==="living";$("finalReplay").disabled=$("replay").disabled;
+ $("replay").hidden=!selected;$("replay").disabled=!selected||locked||!!control.resetting;
+ $("finalReplay").hidden=!w||w.status==="living";$("finalReplay").disabled=$("replay").disabled;
  $("loadOlder").disabled=locked;$("loadOlder").hidden=local||!(olderCursor===undefined?cursor:olderCursor);
  $("brain").querySelector('[value="ai"]').disabled=local||brokenConfig;
 }
@@ -139,7 +139,7 @@ function renderLibrary(){
   const meta=make("div","sim-meta",(snapshot?humanTime(snapshot.activeMs/60000)+" / "+humanTime(eraMinutes(snapshot))+" · ":"")+(MODES[item.mode]||MODES[snapshot?.settings?.mode]||"Lost kingdom"));
   const bar=make("div","sim-progress"),fill=make("div");fill.style.width=progressOf(snapshot)+"%";bar.append(fill);open.append(top,meta,bar);
   if(snapshot){const life=lifeValue(snapshot),mini=make("div","mini-life"),line=make("div","mini-life-label"),meter=make("div","mini-life-track"),value=make("div");mini.dataset.band=lifeBand(life);line.append(make("span","","Kingdom life"),make("strong","",Math.round(life)+"%"));value.style.width=life+"%";meter.append(value);mini.append(line,meter);open.append(mini);}
-  const controls=make("div","sim-archive"),replay=make("button","",snapshot?.status==="completed"||snapshot?.status==="fallen"?"Replay final story":"Replay key events");replay.type="button";replay.disabled=opsLocked()||!!control.resetting;replay.setAttribute("aria-label","Replay key events for "+item.name);replay.append(make("span","","▶"));replay.addEventListener("click",()=>void perform(()=>authGate(()=>openReplay(item.id))));controls.append(replay);card.append(open);if(admin())card.append(controls);return card;
+  const controls=make("div","sim-archive"),replay=make("button","",snapshot?.status==="completed"||snapshot?.status==="fallen"?"Replay final story":"Replay key events");replay.type="button";replay.disabled=opsLocked()||!!control.resetting;replay.setAttribute("aria-label","Replay key events for "+item.name);replay.append(make("span","","▶"));replay.addEventListener("click",()=>void perform(()=>openReplay(item.id)));controls.append(replay);card.append(open,controls);return card;
  });
  $("simulationList").replaceChildren(...(cards.length?cards:[make("p","list-empty",query?"No matching kingdoms.":brokenConfig?"Complete the Firebase configuration.":"No simulations yet.")]));
  syncControls();
@@ -230,7 +230,7 @@ function drawPortrait(canvas,p,king=false){const c=canvas.getContext("2d");c.cle
 function portrait(p,king=false){const c=make("canvas","portrait");c.width=48;c.height=56;c.setAttribute("aria-hidden","true");drawPortrait(c,p,king);return c}
 function meter(label,value,color="#80c69e"){const outer=make("div","profile-bar"),row=make("div","bar-label"),bar=make("div","health-meter"),fill=make("span");row.append(make("span","",label),make("strong","",percent(value)+"%"));fill.style.width=percent(value)+"%";fill.style.background=color;bar.append(fill);outer.append(row,bar);return outer}
 function renderPeople(w){
- const signature=JSON.stringify([chosen,w.king,Object.values(w.residents).map(a=>[a.id,a.present,a.alive,roomAt(a.x,a.y),a.task?.action,a.task?.source,a.queuedSteps??a.plan?.length,a.goal,w.pendingActor===a.id,percent(a.health),percent(a.energy),percent(a.hunger),percent(a.mood),a.advantageXP]),w.roles,w.coverage,w.activeSpeech?.actor]);if(signature===profileKey)return;profileKey=signature;
+ const signature=JSON.stringify([chosen,w.king,Object.values(w.residents).map(a=>[a.id,a.present,a.alive,roomAt(a.x,a.y),a.task?.action,a.task?.source,a.queuedSteps??a.plan?.length,a.goal,w.pendingActor===a.id,percent(a.health),percent(a.energy),percent(a.hunger),percent(a.mood),a.advantageXP,a.traits]),w.roles,w.coverage,w.activeSpeech?.actor]);if(signature===profileKey)return;profileKey=signature;
  const present=PEOPLE.filter(p=>w.residents[p.id]?.present);text("population",present.filter(p=>w.residents[p.id].alive).length+" alive · "+present.length+" arrived");
  const list=PEOPLE.map(p=>{
   const a=w.residents[p.id];if(!a)return null;
@@ -243,7 +243,7 @@ function renderPeople(w){
  const p=BY_ID[chosen]||PEOPLE[0],a=w.residents[p.id],lead=make("div","profile-lead"),bio=make("div");bio.append(make("h3","",p.name),make("p","",p.title+" · Age "+p.age));lead.append(portrait(p,w.king===p.id),bio);
  const details=make("div","profile-detail"),held=[...Object.entries(w.roles).filter(([,id])=>id===p.id).map(([role])=>ROLES[role]),...Object.entries(w.coverage||{}).filter(([role,id])=>id===p.id&&!w.roles[role]).map(([role])=>"Acting "+ROLES[role].toLowerCase())];
  details.append(make("strong","",a?.present?(a.alive?"Living resident":"Deceased"):"Not yet arrived"),make("p","",held.length?held.join(" · "):"No current duties"));
- if(p.advantage){const skill=make("div","advantage-detail");skill.append(make("strong","",p.advantage.title),make("p","",p.advantage.description));if(a?.present&&a.alive)skill.append(meter("Earned advantage",a.advantageXP||0,p.color));details.append(skill);}
+ if(p.advantage){const skill=make("div","advantage-detail");skill.append(make("strong","",p.advantage.title),make("p","",p.advantage.description));if(a?.present&&a.alive)skill.append(meter("Earned advantage",a.advantageXP||0,p.color));details.append(skill);if(a?.traits){const traits=make("div","profile-bars rolled-traits");for(const [key,val] of Object.entries(a.traits))traits.append(meter(titleCase(key),val,p.color));details.append(traits);}}
  const bars=make("div","profile-bars");if(a?.present&&a.alive)bars.append(meter("Health",a.health,"#80c69e"),meter("Energy",a.energy,"#d1bc7f"),meter("Hunger",a.hunger,"#d08d71"),meter("Mood",a.mood,"#9baccd"));
  $("profileBody").replaceChildren(lead,details,bars);$("locateResident").disabled=!a?.alive||!a?.present;
  $("roles").replaceChildren(...Object.entries(w.roles).map(([role,id])=>roleRow(ROLES[role],BY_ID[id]?.short||(BY_ID[w.coverage?.[role]]?BY_ID[w.coverage[role]].short+" (acting)":"Vacant"),!id&&!w.coverage?.[role])));
@@ -267,10 +267,10 @@ function renderDialogue(w){
  if(followSpeaker&&active&&s?.actor!==followedActor&&w.residents[s.actor]?.present&&w.residents[s.actor]?.alive){followedActor=s.actor;focusResident(s.actor);}
 }
 function renderStoryTimeline(w){
- const complete=new Set(w.plot?.completed||[]),skipped=new Set(w.plot?.skipped||[]),active=w.meeting?.plotId,next=BEATS[w.plot?.next??0],key=JSON.stringify([selected,w.status,Array.from(complete),Array.from(skipped),active,next?.id,eraMinutes(w)]);
+ const complete=new Set(w.plot?.completed||[]),skipped=new Set(w.plot?.skipped||[]),active=w.meeting?.plotId,next=BEATS[w.plot?.next??0],key=JSON.stringify([selected,w.status,Array.from(complete),Array.from(skipped),active,next?.id,eraMinutes(w),w.plot?.schedule]);
  if(key===storyKey)return;storyKey=key;
  text("storyProgress",w.status==="fallen"?"Story ended · kingdom fallen":w.status==="completed"?"Story ended · final king":(complete.size+skipped.size)+" / "+BEATS.length+" milestones resolved"+(active?" · scene in progress":next?" · next: "+next.title:""));
- $("storyTimeline").replaceChildren(...BEATS.map(beat=>{const state=active===beat.id?"active":complete.has(beat.id)?"done":skipped.has(beat.id)?"skipped":"upcoming",li=make("li");li.dataset.state=state;li.append(make("span","",state==="active"?"▶":state==="done"?"✓":state==="skipped"?"–":"○"),make("span","",beat.title),make("time","",humanTime(eraMinutes(w)*beat.at)));return li;}));
+ $("storyTimeline").replaceChildren(...BEATS.map((beat,i)=>{const state=active===beat.id?"active":complete.has(beat.id)?"done":skipped.has(beat.id)?"skipped":"upcoming",li=make("li");li.dataset.state=state;li.append(make("span","",state==="active"?"▶":state==="done"?"✓":state==="skipped"?"–":"○"),make("span","",beat.title),make("time","",humanTime(eraMinutes(w)*(w.plot?.schedule?.[i]??beat.at))));return li;}));
 }
 function renderSnapshotStatus(w){
  const isRunner=runner&&runnerId===selected,at=savedAt||receivedAt,age=at?Math.max(0,Math.floor((Date.now()-at)/1000)):null;
@@ -284,7 +284,7 @@ function renderHistory(w){
 }
 function renderDuties(w){
  const rows=dutyRows(w);const container=$("vitalDuties");
- if(!rows.length){container.replaceChildren(make("p","list-empty","Duty monitoring begins when this kingdom is next run with V10.7."));return;}
+ if(!rows.length){container.replaceChildren(make("p","list-empty","Duty monitoring begins when this kingdom is next run with V10.8."));return;}
  container.replaceChildren(...rows.map(d=>{
   const row=make("div","duty-card"),header=make("div","duty-heading"),bar=make("div","duty-track"),fill=make("span"),bottom=make("div","duty-meta");
   row.dataset.state=d.integrity<=0?"failed":d.overdue?"late":d.integrity<75?"recovering":"ok";
@@ -309,7 +309,7 @@ function render(){
  if(ended){text("endingTitle",w.status==="fallen"?"The kingdom has fallen":"The era is complete");text("endingText",w.recent?.slice().reverse().find(e=>e.type==="ending")?.text||story.text);}
  const metrics=[["▦","Food",w.world.food,w.world.food<6?"danger":""],["✳","Crops",w.world.produce,""],["◈","Stability",percent(w.world.stability)+"%",w.world.stability<30?"danger":"good"],["♥","Morale",percent(w.world.morale)+"%",w.world.morale<30?"danger":""],["☁","Weather",titleCase(w.world.weather),w.world.weather==="storm"?"danger":""]];
  $("stats").replaceChildren(...metrics.map(([symbol,label,value,level])=>{const e=make("div","stat"),head=make("div","stat-head");head.append(make("span","stat-icon",symbol),make("span","",label));e.dataset.level=level;e.append(head,make("strong","",value));return e}));
- $("conditions").replaceChildren(roleRow("Power",w.world.power?"Operational":"Outage",!w.world.power),roleRow("Castle",w.world.secure?"Secured":"Exposed",!w.world.secure),roleRow("Equipment damage",w.world.damage,w.world.damage>0),roleRow("Partnership",BY_ID[w.world.partner]?.short||"None"),roleRow("Nyra’s choice",BY_ID[w.plot?.chosen]?.short||"Not yet"),roleRow("Dialogue sources",(w.dialogueStats?.ai||0)+" AI · "+(w.dialogueStats?.rules||0)+" local · "+(w.dialogueStats?.story||0)+" story"),roleRow("AI replies rejected",w.dialogueStats?.rejected||0),roleRow("AI calls",w.calls?.count+"/"+(formatBudget(w.settings.budget))),roleRow("Runner",statusOf(selected,w)[0]));
+ $("conditions").replaceChildren(roleRow("Power",w.world.power?"Operational":"Outage",!w.world.power),roleRow("Castle",w.world.secure?"Secured":"Exposed",!w.world.secure),roleRow("Equipment damage",w.world.damage,w.world.damage>0),roleRow("Partnership",BY_ID[w.world.partner]?.short||"None"),roleRow("Nyra’s choice",BY_ID[w.plot?.chosen]?.short||"Not yet"),roleRow("Story direction",w.plot?.resolution?titleCase(w.plot.resolution):"Undecided"),roleRow("Dialogue sources",(w.dialogueStats?.ai||0)+" AI · "+(w.dialogueStats?.rules||0)+" local · "+(w.dialogueStats?.story||0)+" story"),roleRow("AI replies rejected",w.dialogueStats?.rejected||0),roleRow("AI calls",w.calls?.count+"/"+(formatBudget(w.settings.budget))),roleRow("Runner",statusOf(selected,w)[0]));
  renderPeople(w);renderDuties(w);renderDialogue(w);renderStoryTimeline(w);renderSnapshotStatus(w);renderHistory(w);renderLibrary();syncControls();
 }
 function focusResident(id){const a=current()?.residents[id];if(!a?.present||!a.alive)return;view.zoom=2.35;const r=$("castle").getBoundingClientRect(),fit=Math.min(r.width/(COLS*TILE),r.height/(ROWS*TILE));view.pan={x:(COLS/2*TILE-(a.x+.5)*TILE)*fit*view.zoom,y:(ROWS/2*TILE-(a.y+.5)*TILE)*fit*view.zoom};text("cameraState","Focused on "+BY_ID[id].short)}
@@ -349,7 +349,7 @@ function tick(){
  if(!savePromise&&checkpointDue(runner,elapsed,changed))void saveRunner().catch(saveFailed);
 }
 function updateCreateForm(){
- text("modeDescription","Five brothers keep their kingdom alive, confess their love to Nyra, and dispute the crown awarded to the husband she chooses. Their final struggle unfolds within your chosen duration.");try{text("runtimeEstimate",humanTime(parseDuration($("duration").value,$("durationUnit").value)));}catch{text("runtimeEstimate","10 min – 365 days");}
+ text("modeDescription","Five brothers maintain a lost kingdom. Nyra arrives, relationships develop, and royal claims unfold through elections, crises, conflict or peace. The era concludes within your chosen duration.");try{text("runtimeEstimate",humanTime(parseDuration($("duration").value,$("durationUnit").value)));}catch{text("runtimeEstimate","10 min – 365 days");}
  text("engineHint",$("brain").value==="ai"?"Gemini independently plans and voices each resident; contextual rules keep life moving during AI recovery. Unlimited removes Battleworld caps; Google quotas still apply.":"Procedural demo only, no model calls.");
 }
 function openCreate(){return authGate(()=>{
@@ -358,7 +358,7 @@ function openCreate(){return authGate(()=>{
  if($("adminDialog").open)$("adminDialog").close();text("createNotice","");$("brain").value=local?"demo":"ai";updateCreateForm();show($("createDialog"));syncControls();
 })}
 async function archiveForReplay(id,signal){
- signal.throwIfAborted();if(!admin())throw Error("Administrator authentication required.");
+ signal.throwIfAborted();
  // Use the last COMMITTED cutoff. Never pause, save, modify or rerun the world.
  if(local){
   const item=worlds.get(id);if(!item)throw Error("Simulation not found.");
@@ -366,23 +366,33 @@ async function archiveForReplay(id,signal){
   const seqs=selectReplayHighlights(indexHistory(all)).map(e=>e.seq),records=all.filter(e=>seqs.includes(e.seq));
   verifyHighlights(records,seqs,cutoff);return {title:item.world.settings.name,day:all.at(-1).day,cutoff,records};
  }
- const snapshot=await store.archiveState(id);signal.throwIfAborted();
- const cutoff=snapshot.seq;let index=snapshot.highlights,all=null;
- if(snapshot.highlightCoverageFrom!==1||!Array.isArray(index)||!index.some(e=>e.type==="founding")||(snapshot.status!=="living"&&!index.some(e=>e.type==="ending"))){
-  text("replayStatus","Selecting key events from an older archive…");all=await store.events(id,cutoff,signal);verifyArchive(all,cutoff);index=indexHistory(all);
+ const snapshot=await store.get(id);signal.throwIfAborted();
+ let replay=snapshot.replay;if(replay?.complete&&replay.records?.length){
+  const seqs=replay.records.map(e=>e.seq);verifyHighlights(replay.records,seqs,snapshot.seq);
+  return {title:snapshot.settings.name,day:replay.day,cutoff:replay.cutoff,records:replay.records};
  }
- const seqs=selectReplayHighlights(index.filter(e=>e.seq<=cutoff)).map(e=>e.seq);
- const records=all?all.filter(e=>seqs.includes(e.seq)):await store.highlightEvents(id,seqs,cutoff,signal);
- signal.throwIfAborted();verifyHighlights(records,seqs,cutoff);
- return {title:snapshot.settings.name,day:snapshot.day,cutoff,records};
+ // Older versions kept all highlights private. A signed-in admin may publish
+ // the same sanitized key moments once while the kingdom is paused or ended.
+ if(admin()&&control.activeId!==id){
+  text("replayStatus","Publishing this older kingdom’s saved key events…");
+  const privateSnapshot=await store.archiveState(id),cutoff=privateSnapshot.seq;signal.throwIfAborted();let index=privateSnapshot.highlights,all=null;
+  if(privateSnapshot.highlightCoverageFrom!==1||!Array.isArray(index)||!index.some(e=>e.type==="founding")||(privateSnapshot.status!=="living"&&!index.some(e=>e.type==="ending"))){all=await store.events(id,cutoff,signal);verifyArchive(all,cutoff);index=indexHistory(all);}
+  const seqs=selectReplayHighlights(index.filter(e=>e.seq<=cutoff)).map(e=>e.seq);
+  const records=all?all.filter(e=>seqs.includes(e.seq)):await store.highlightEvents(id,seqs,cutoff,signal);
+  signal.throwIfAborted();verifyHighlights(records,seqs,cutoff);replay=await store.publishLegacyReplay(id,records,cutoff);
+ }
+ if(!replay?.records?.length)throw Error("This older kingdom has not published a replay yet. Its administrator can pause it, open Replay once, and make earlier key events available to everyone.");
+ verifyHighlights(replay.records,replay.records.map(e=>e.seq),snapshot.seq);
+ return {title:snapshot.settings.name,day:replay.day,cutoff:replay.cutoff,records:replay.records,partial:!replay.complete};
+
 }
 async function openReplay(id){
- if(!admin())return authGate(()=>openReplay(id));if(opsLocked()||control.resetting)throw Error("Wait for the current operation.");if(!id)return;
+ if(opsLocked()||control.resetting)throw Error("Wait for the current operation.");if(!id)return;
  const job={id,controller:new AbortController()},signal=job.controller.signal;replayJob=job;syncControls();renderLibrary();
  replayPlayer.reset();text("replayTitle",byId(id)?.name||"Kingdom");text("replayStatus","Reading saved key events…");$("replayStatus").hidden=false;show($("replayDialog"));
  try{
-  const result=await archiveForReplay(id,signal);if(signal.aborted||replayJob!==job||!admin()||!$("replayDialog").open)return;
-  replayPlayer.load(result.records,result.title,result.cutoff,result.day);
+  const result=await archiveForReplay(id,signal);if(signal.aborted||replayJob!==job||!$("replayDialog").open)return;
+  replayPlayer.load(result.records,result.title,result.cutoff,result.day);if(result.partial)text("replaySubtitle",$("replaySubtitle").textContent+" · Earlier history not yet published");
  }catch(e){if(!signal.aborted&&replayJob===job){text("replayStatus","Could not load replay: "+safeErrorMessage(e));$("replayStatus").hidden=false;}}
  finally{if(replayJob===job){replayJob=null;syncControls();libraryKey="";renderLibrary();}}
 }
@@ -436,7 +446,7 @@ button("resetData",()=>exclusive(async()=>{
 }));
 button("eventSend",()=>{if(running&&admin()&&runnerId===selected){runner.event($("eventType").value,$("eventText").value);$("eventText").value="";notice("World event introduced.")}});
 button("customSend",()=>{if(running&&admin()&&runnerId===selected&&$("eventText").value.trim()){runner.event("custom",$("eventText").value);$("eventText").value="";notice("World event introduced.")}});
-button("replay",()=>authGate(()=>openReplay(selected)));button("finalReplay",()=>authGate(()=>openReplay(selected)));
+button("replay",()=>openReplay(selected));button("finalReplay",()=>openReplay(selected));
 button("historyAll",()=>{historyFilter="all";$("historyAll").classList.add("active");$("historySpeech").classList.remove("active");$("historyAll").setAttribute("aria-pressed","true");$("historySpeech").setAttribute("aria-pressed","false");historyKey=renderKey="";render()});
 button("historySpeech",()=>{historyFilter="speech";$("historySpeech").classList.add("active");$("historyAll").classList.remove("active");$("historySpeech").setAttribute("aria-pressed","true");$("historyAll").setAttribute("aria-pressed","false");historyKey=renderKey="";render()});
 $("search").addEventListener("input",()=>{libraryKey="";renderLibrary()});
@@ -463,6 +473,6 @@ function startControlWatch(){
 async function init(){
  if(brokenConfig){setConnection("Configuration incomplete","error");notice("Complete existing Firebase configuration values. No live requests have been made.","error");render();syncControls();return}
  if(local){setConnection("Local demo · not synced","demo");$("brain").value="demo";await create({name:"The last kingdom",brain:"demo",days:7,witchDay:1});$("toast").hidden=true;return}
- try{store=await connect();setConnection("Firebase initialized · synchronizing","pending");store.watchAuth(()=>{if(store.admin){startControlWatch();}else{if($("replayDialog").open)closeReplay();controlWatch?.();controlWatch=null;control={};repairNote="";repairNext=0;projectBudgetDirty=false;if(runner)dropRunner();}libraryKey=renderKey="";syncControls();renderLibrary()});store.list((items,next,fromCache)=>{setConnection(fromCache?"Waiting for Firebase sync":"Firebase connected",fromCache?"pending":"online");setList(items,next);},e=>{setConnection("Connection error","error");report(e)});syncControls();render()}catch(e){setConnection("Configuration error","error");report(e);syncControls();render()}
+ try{store=await connect();setConnection("Firebase initialized · synchronizing","pending");store.watchAuth(()=>{if(store.admin){startControlWatch();}else{controlWatch?.();controlWatch=null;control={};repairNote="";repairNext=0;projectBudgetDirty=false;if(runner)dropRunner();}libraryKey=renderKey="";syncControls();renderLibrary()});store.list((items,next,fromCache)=>{setConnection(fromCache?"Waiting for Firebase sync":"Firebase connected",fromCache?"pending":"online");setList(items,next);},e=>{setConnection("Connection error","error");report(e)});syncControls();render()}catch(e){setConnection("Configuration error","error");report(e);syncControls();render()}
 }
 setInterval(tick,250);requestAnimationFrame(animation);void perform(init);

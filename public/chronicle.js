@@ -1,6 +1,6 @@
 // Read-only event replay. No video encoder, downloadable file or new AI requests.
-import {lifeValue,selectHighlights} from "./story.js?v=10.7";
-import {drawScene,drawCastle,W,H,BY_ID} from "./environment.js?v=10.7";
+import {lifeValue} from "./story.js?v=10.8";
+import {drawScene,drawCastle,W,H,BY_ID} from "./environment.js?v=10.8";
 export function verifyArchive(events,cutoff){
  if(!Number.isSafeInteger(cutoff)||cutoff<1||events.length!==cutoff)throw Error("The saved archive is incomplete. Wait for a successful save and try again.");
  for(let i=0;i<events.length;i++)if(events[i].seq!==i+1||!events[i].frame?.world)throw Error("The archive contains a missing or invalid event.");
@@ -10,12 +10,7 @@ export function verifyHighlights(records,seqs,cutoff){
  if(!records.length||records.length!==seqs.length||records.length>32||!Number.isSafeInteger(cutoff)||records.some((e,i)=>e.seq!==seqs[i]||e.seq>cutoff||(i&&e.seq<=records[i-1].seq)||!e.frame?.world||!e.frame?.residents))throw Error("The selected highlights are incomplete or invalid. Try again after a successful save.");
  return records;
 }
-// Exclude routine small talk and ordinary gatherings. Important speech is
-// recognized by the existing highlight priority, and old indexes remain usable.
-export function selectReplayHighlights(index){
- const key=new Set(["founding","ending","death","arrival","collapse","coronation","relationship","courtship","conflict","peace","crisis","tension","god","risk","recovery","chapter","succession","coverage"]);
- return selectHighlights(index.filter(e=>key.has(e.type)||e.type==="speech"&&e.priority>=72||e.type==="work"&&e.priority>=68));
-}
+export {selectReplayHighlights} from "./public-replay.js?v=10.8";
 export function eventDuration(e){
  if(e.type==="ending")return 7000;
  const spoken=e.dialogue?.text||e.text||"";

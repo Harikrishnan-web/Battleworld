@@ -1,8 +1,10 @@
+import {indexHistory} from "./story.js?v=10.8";
+import {publicReplayRecord} from "./public-replay.js?v=10.8";
 // Existing firebase.js is the sole source of public Firebase identifiers.
 // This module intentionally has no direct Gemini key or external runner URL.
 import {CONFIG} from './firebase.js';
-import {World,PEOPLE} from './environment.js?v=10.7';
-import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10.7';
+import {World,PEOPLE} from './environment.js?v=10.8';
+import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10.8';
 const SDK='https://www.gstatic.com/firebasejs/13.5.1/';
 const LEASE=120000, DEFAULT_DAILY=0, RESERVED='battleworld-internal-control-v9';
 const epoch=c=>Number(c?.epoch)||0;
@@ -226,6 +228,25 @@ export class Store{
    try{await d.runTransaction(this.firestore,async tx=>{const c=(await tx.get(control)).data()||{};if(c.resetOwner===owner)tx.set(control,{resetOwner:'',resetExpires:0},{merge:true});});}catch{}
    throw new RecoveryError('configuration','Reset incomplete. New runs are locked; retry after connection returns or the two-minute reset lease expires. '+safeErrorMessage(e));
   }
+ }
+ // A legacy replay may be published by the admin once. No new collection,
+ // public permissions or direct event-document access for visitors.
+ async publishLegacyReplay(id,records,cutoff){
+  this.assertAdmin();const d=this.db;
+  return d.runTransaction(this.firestore,async tx=>{
+   const [cs,ps,ss]=await Promise.all([tx.get(this.controlRef()),tx.get(this.ref(id)),tx.get(this.privateRef(id))]);
+   const control=cs.data()||{},p=ps.data(),state=ss.data();ensureReady(control);
+   if(control.activeId===id)throw Error("Pause this older kingdom before publishing its earlier replay.");
+   if(!p||!state)throw Error("Simulation not found.");
+   const snapshot=JSON.parse(p.snapshot),priv=JSON.parse(state.snapshot);
+   if(snapshot.seq!==cutoff||priv.seq!==cutoff)throw Error("The saved kingdom changed. Reopen replay and try again.");
+   const clean=records.map(publicReplayRecord).filter(Boolean).slice(0,32);
+   if(!clean.length||clean.some(e=>e.seq>cutoff))throw Error("No valid historical replay events.");
+   priv.replayBuffer=clean;if(!Array.isArray(priv.highlights)||!priv.highlights.some(e=>e.type==="founding")){priv.highlights=indexHistory(clean);priv.highlightCoverageFrom=1;}const replay={version:1,cutoff,day:snapshot.day,complete:clean.some(e=>e.type==="founding")&&(snapshot.status==="living"||clean.some(e=>e.type==="ending")),records:clean};
+   tx.set(this.privateRef(id),{...state,snapshot:JSON.stringify(priv)});
+   tx.set(this.ref(id),{name:p.name,mode:p.mode,status:p.status,snapshot:JSON.stringify({...snapshot,replay}),updatedAt:d.serverTimestamp()});
+   return replay;
+  });
  }
  async archiveState(id){
   this.assertAdmin();const doc=await this.db.getDocFromServer(this.privateRef(id));if(!doc.exists())throw Error("Saved simulation state not found.");return JSON.parse(doc.data().snapshot);

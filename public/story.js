@@ -1,4 +1,4 @@
-import {dutyLimit,dutyRows} from "./duties.js?v=10.7";
+import {dutyLimit,dutyRows} from "./duties.js?v=10.8";
 // Pure story, survival and highlight-selection helpers shared by the world and replay.
 const clamp=n=>Math.max(0,Math.min(100,Number(n)||0));
 const present=w=>Object.values(w?.residents||{}).filter(a=>a.present);
@@ -35,7 +35,7 @@ export function advanceLife(w,pace){
 export function chapter(w){
  const s=w.world||{},a=present(w),alive=a.filter(x=>x.alive);
  if(w.status==="fallen")return {id:"fall",title:"The fall of the kingdom",text:"The last kingdom has fallen. Its chronicle remains."};
- if(w.status==="completed")return {id:"end",title:"The final king",text:alive.length+" of "+a.length+" residents survived the allotted era."};
+ if(w.status==="completed")return {id:"end",title:"The final king",text:alive.length+" of "+a.length+" residents survived the allotted era. "+(w.plot?.resolution==="peace"?"The brothers resolved the succession peacefully.":"The crown was settled by the events of this era.")};
  if(w.meeting?.plotId)return {id:"plot-"+w.meeting.plotId,title:w.meeting.topic,text:"The royal court is gathering or speaking. Their choices and conditions shape the outcome."};
  if(lifeValue(w)<25)return {id:"brink",title:"On the brink",text:"The kingdom is losing its ability to sustain its residents."};
  if(alive.some(x=>x.jealousy>=30))return {id:"rivalry",title:"A divided family",text:"Jealousy threatens the brothers' unity. Their choices will shape the outcome."};

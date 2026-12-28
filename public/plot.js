@@ -1,4 +1,5 @@
-import {freshLine} from "./dialogue.js?v=10.7";
+import {freshSeed,value,draw,weighted,decideResolution,tensionLevel,shouldChallenge,support} from "./dynamics.js?v=10.8";
+import {freshLine} from "./dialogue.js?v=10.8";
 // Mandatory story beats and clearly identified procedural dialogue. No provider
 // credentials, network calls, or direct mutations. World validates and executes.
 export const BEATS=[
@@ -6,49 +7,46 @@ export const BEATS=[
  {id:"welcome",at:.12,title:"Nyra enters the kingdom"},
  {id:"confessions",at:.27,title:"The brothers confess their love"},
  {id:"choice",at:.40,title:"Nyra chooses a husband"},
- {id:"feud",at:.50,title:"The disputed marriage"},
- {id:"duel-1",at:.56,title:"The first challenge"},
- {id:"duel-2",at:.66,title:"The divided throne"},
- {id:"duel-3",at:.76,title:"The dwindling dynasty"},
- {id:"duel-4",at:.86,title:"The last challenge"},
- {id:"final",at:.94,title:"The last surviving king"}
+ {id:"feud",at:.50,title:"A decision about the crown"},
+ {id:"duel-1",at:.56,title:"The first reckoning"},
+ {id:"duel-2",at:.66,title:"A turning point"},
+ {id:"duel-3",at:.76,title:"The uneasy kingdom"},
+ {id:"duel-4",at:.86,title:"The final decision"},
+ {id:"final",at:.94,title:"The end of the era"}
 ];
 export const BROTHER_IDS=["hari","jeeva","akshay","sugu","giri"];
 const NAMES={hari:"Hari",jeeva:"Jeeva",akshay:"Akshay",sugu:"Sugu",giri:"Giri",witch:"Nyra"};
 const name=id=>NAMES[id]||"the kingdom";
 const alive=(w,id)=>w.residents[id]?.present&&w.residents[id]?.alive;
 export const livingBrothers=w=>BROTHER_IDS.filter(id=>alive(w,id));
-export const newPlot=(seed=Math.floor(Math.random()*0x7fffffff))=>({seed:seed>>>0,next:0,completed:[],skipped:[],chosen:null,duels:0});
-function variation(seed,key){
- let h=seed>>>0;for(const ch of key)h=Math.imul(h^ch.charCodeAt(0),16777619)>>>0;return (h%10000)/10000;
-}
-function rank(w,ids,score,key){return [...ids].sort((a,b)=>score(b)-score(a)||variation(w.plot.seed,key+b)-variation(w.plot.seed,key+a));}
-// Earned readiness, reputation and support diversify the crown contest.
+export const scheduleFor=seed=>BEATS.map((b,i)=>i===0||i===BEATS.length-1?b.at:Math.max(0,b.at+(value(seed,"milestone:"+b.id)-.5)*.028));
+export const newPlot=(seed=freshSeed())=>({version:2,seed:seed>>>0,schedule:scheduleFor(seed),counter:0,next:0,completed:[],skipped:[],chosen:null,duels:0,peaceActs:0,violence:0,resolution:null,outcomes:[],nextPulse:.19+value(seed,"first-pulse")*.08});
+const variation=value;
 export function advantageScore(w,id){
- const a=w.residents[id],skill=Math.min(100,Number(a.advantageXP)||0);
- const supporters=Object.values(w.residents).filter(b=>b.id!==id&&b.present&&b.alive);
- const support=supporters.length?supporters.reduce((v,b)=>v+(b.trust?.[id]??50),0)/supporters.length:50;
- const trait={hari:12,jeeva:15,akshay:13,sugu:11,giri:11}[id]||0;
- const unique={hari:skill*.15,jeeva:a.health*.11+a.energy*.05,akshay:skill*.19,sugu:support*.18,giri:support*.13+skill*.08}[id]||0;
- return {skill,support,bonus:trait+skill*.16+support*.08+unique};
+ const a=w.residents[id],skill=Math.min(100,Number(a.advantageXP)||0),social=support(w,id),t=a.traits||{};
+ const unique={hari:(t.strategy||50)*.15+skill*.09,jeeva:(t.strength||50)*.16+(t.resilience||50)*.07,akshay:(t.strategy||50)*.17+skill*.08,sugu:(t.charisma||50)*.16+social*.08,giri:(t.empathy||50)*.15+social*.08}[id]||0;
+ return {skill,support:social,bonus:unique+skill*.11+social*.09};
 }
 export function chooseSpouse(w){
- const ids=livingBrothers(w).filter(id=>w.proposals.includes(id));if(!ids.length)return null;
+ const ids=livingBrothers(w).filter(id=>w.proposals.includes(id));if(!ids.length||!alive(w,"witch"))return null;
  const n=w.residents.witch;
- // Affection, demonstrated care, health and individual preferences all matter.
- const score=id=>{const a=w.residents[id],work=Object.keys(a.workLog||{}).length;return .7*(n.trust[id]??50)+.3*(a.trust.witch??50)+.12*a.mood+.08*a.health+Math.min(work,4)*2+advantageScore(w,id).skill*.12+18*variation(w.plot.seed,"affection"+id);};
- return rank(w,ids,score,"spouse")[0];
+ // Choice depends on actual affection, reliability and Nyra's individual preferences.
+ return weighted(w,ids,id=>{
+  const a=w.residents[id],t=a.traits||{},work=Object.keys(a.workLog||{}).length;
+  return 8+Math.pow((n.trust[id]??50)/20,2)+(a.trust.witch??50)*.25+(t.empathy||50)*.2+(t.charisma||50)*.16+work*2+(a.advantageXP||0)*.2;
+ },"nyra-choice");
 }
 export function rivalPair(w){
  const ids=livingBrothers(w);if(ids.length<2)return null;
- const challenger=rank(w,ids,id=>w.residents[id].jealousy+advantageScore(w,id).bonus*.45+20*variation(w.plot.seed,"challenge"+w.plot.duels+id)+(id!==w.king?40:0),"rival")[0];
- const opponents=ids.filter(id=>id!==challenger);
- const opponent=rank(w,opponents,id=>id===w.king?65:Math.max(0,70-(w.residents[challenger].trust[id]??50))+20*variation(w.plot.seed,"opponent"+w.plot.duels+id),"opponent")[0];
+ const challenger=weighted(w,ids,id=>{const a=w.residents[id];return 10+a.jealousy+(a.traits?.ambition||50)*.6+(id!==w.king?20:0);},"challenger");
+ const opponent=weighted(w,ids.filter(id=>id!==challenger),id=>{const a=w.residents[challenger],b=w.residents[id];return 8+(100-(a.trust[id]??50))*.8+b.jealousy*.4+(id===w.king?32:0);},"opponent");
  return [challenger,opponent];
 }
 export function duelResult(w,[a,b]){
- const strength=id=>{const r=w.residents[id];return .55*r.health+.20*r.energy+advantageScore(w,id).bonus+35*variation(w.plot.seed,"duel"+w.plot.duels+id);};
- const winner=strength(a)>=strength(b)?a:b;return {winner,loser:winner===a?b:a};
+ const strength=id=>{const r=w.residents[id],t=r.traits||{};return Math.max(5,.35*r.health+.16*r.energy+.32*(t.strength||50)+.20*(t.strategy||50)+.10*(t.resilience||50)+advantageScore(w,id).bonus);};
+ const A=strength(a),B=strength(b),probability=Math.max(.16,Math.min(.84,A*A/(A*A+B*B)));
+ const winner=draw(w,"duel:"+a+":"+b)<probability?a:b;
+ return {winner,loser:winner===a?b:a};
 }
 const opening={
  hari:"We inherited ruins. Let's build a kingdom worth defending.",
@@ -88,7 +86,7 @@ const alternate={
 const variant=(w,key,id,base)=>{const options=[base,...(alternate[key]?.[id]||[])];return options[Math.floor(variation(w.plot.seed,key+id)*options.length)];};
 
 export function storyScene(w,beat){
- const brothers=livingBrothers(w),nyra=alive(w,"witch"),all=nyra?[...brothers,"witch"]:brothers;
+ const brothers=livingBrothers(w).sort((a,b)=>value(w.plot.seed,beat.id+a)-value(w.plot.seed,beat.id+b)),nyra=alive(w,"witch"),all=nyra?[...brothers,"witch"]:brothers;
  const audience=all.filter(id=>alive(w,id));
  if(!audience.length)return null;
  let lines=[],after=null,ids=audience,room="throne";
@@ -107,17 +105,37 @@ export function storyScene(w,beat){
   lines.push({...line("witch","",brothers[0],"choose"),});
   after={kind:"coronation"};
  }else if(beat.id==="feud"){
-  const ruler=w.king;lines=[...brothers.filter(id=>id!==ruler).map(id=>line(id,variant(w,"feud",id,grievances[id]),ruler)),...(ruler?[line(ruler,"Nyra chose freely. I will defend the crown and our home.",brothers.find(id=>id!==ruler))]:[]),...(nyra?[line("witch","My heart isn't a prize. Do not destroy your family over my choice.",ruler)]:[])];
-  after={kind:"feud"};
+  const ruler=w.king||brothers[0];
+  const direction=w.plot.resolution||decideResolution(w);
+  const listeners=brothers.filter(id=>id!==ruler);
+  if(direction==="war"){
+   lines=[...listeners.map(id=>line(id,nyra?variant(w,"feud",id,grievances[id]):"We have lost Nyra, and I still believe our claims must be resolved.",ruler)),...(ruler?[line(ruler,"The crown will not settle every dispute. Tell me what you want.",listeners[0])]:[]),...(nyra?[line("witch","My choice was mine alone. Your rivalry is not my responsibility.",ruler)]:[])];
+  }else{
+   lines=[...listeners.map(id=>line(id,({hari:"I would rather rebuild than lose my family.",jeeva:"We can choose restraint.",akshay:"Destroying our workforce is a terrible plan.",sugu:"No throne is worth losing every brother.",giri:"Let us choose reconciliation, not vengeance."})[id],ruler)),...(ruler?[line(ruler,"Then let us settle our claims without bloodshed.",listeners[0])]:[]),...(nyra?[line("witch","I will support a peace that respects our choices.",ruler)]:[])];
+  }
+  after={kind:"outlook",direction};
  }else if(beat.id.startsWith("duel-")){
-  const pair=rivalPair(w);if(!pair)return null;const [a,b]=pair;ids=nyra?[a,b,"witch"]:[a,b];room="throne";
-  lines=[line(a,"I challenge your claim, "+name(b)+". This dispute cannot continue.",b),line(b,"I won't surrender my future to jealousy. Let the kingdom decide.",a),...(nyra?[line("witch","Stop! The throne is not worth another brother's life.",a)]:[])];
-  after={kind:"duel",pair};
+  const pair=rivalPair(w);if(!pair)return null;const [a,b]=pair;
+  const direction=w.plot.resolution||decideResolution(w);
+  const challenge=direction==="war"&&(shouldChallenge(w)||beat.id==="duel-4"||livingBrothers(w).length===2);
+  ids=nyra?[a,b,"witch"]:[a,b];room=challenge?"throne":draw(w,"peace-room")<.5?"hall":"courtyard";
+  if(challenge){
+   const ta=["I cannot accept your claim, "+name(b)+".","I believe I can lead better than you, "+name(b)+".","Our dispute has gone too far, "+name(b)+".","I challenge your right to rule, "+name(b)+"."];
+   const tb=["I won't let a title decide my worth.","I won't surrender without testing my claim.","You have a choice: step back, or face me.","I won't abandon the kingdom to a rival."];
+   lines=[line(a,ta[Math.floor(draw(w,"challenge-line")*ta.length)],b),line(b,tb[Math.floor(draw(w,"response-line")*tb.length)],a),...(nyra?[line("witch","Do not pretend violence is the only answer.",a)]:[])];
+   after={kind:"duel",pair};
+  }else{
+   const proposals=["Let us divide responsibilities instead of the family.","I propose we put the kingdom ahead of our own claims.","We can settle disagreements without another loss.","Can we agree on the next ruler's duties?"];
+   lines=[line(a,proposals[Math.floor(draw(w,"peace-proposal")*proposals.length)],b),line(b,nyra?"I will listen, but our commitments must be real.":"Her loss reminds me that another death will not help.",a),...(nyra?[line("witch","Choose a solution you can actually live with.",b)]:[])];
+   const conflictContext=!nyra&&w.residents.witch.present?"The brothers remember Nyra":w.world.food<9?"The council addresses hunger":!w.world.power||w.world.damage>=3?"An urgent repair council":w.world.morale<40?"The family seeks reconciliation":"A council seeks agreement";after={kind:"parley",pair,topic:conflictContext,callVote:direction==="peace"&&draw(w,"council-vote")<.4};
+  }
  }else if(beat.id==="final"){
   const ruler=w.king||brothers[0];if(!ruler)return null;
-  ids=nyra?[ruler,"witch"]:[ruler];lines=[line(ruler,"The crown remains, but our brothers are gone. I must keep this kingdom alive.",nyra?"witch":""),...(nyra?[line("witch","We remember them. Let the price of this crown never be forgotten.",ruler)]:[])];
+  ids=nyra?[ruler,"witch"]:[ruler];const peaceful=brothers.length>1;
+  lines=[line(ruler,peaceful?"We have a crown, and we have each other. Let the kingdom live.":"I hold the crown now. I will remember what it cost.",nyra?"witch":""),...(nyra?[line("witch",peaceful?"Let our choices make this home worth preserving.":"I hope the next era brings more peace.",ruler)]:[])];
  }
- return {ids,lines,after,room,topic:beat.title};
+
+ return {ids,lines,after,room,topic:after?.kind==="duel"?"A contested challenge":after?.kind==="parley"?after.topic:beat.title};
 }
 // One local reply at a time, selected from live context and recent speech.
 export function localDialogue(w,m){

@@ -1,8 +1,10 @@
-import {initializeDuties,renewDuty,advanceDuties,dutyRows,dutyLimit,urgentDuty} from "./duties.js?v=10.7";
-import {isRepeat,rememberLine,rememberTopic,topicsFor,freshLine} from "./dialogue.js?v=10.7";
-import {BEATS,newPlot,storyScene,chooseSpouse,livingBrothers,rivalPair,duelResult,localDialogue,advantageScore} from "./plot.js?v=10.7";
-import {lifeTarget,lifeValue,lifeBand,LIFE_LABELS,lifeReasons,advanceLife,chapter,rememberHighlight} from "./story.js?v=10.7";
-import {classify,recoveryFor,PLAN_ACTIONS,validate} from "./decision.js?v=10.7";
+import {retainReplay,publicReplay} from "./public-replay.js?v=10.8";
+import {traitsFor,value,draw,weighted,electionChoice,decideResolution,tensionLevel,naturalEvent,nextPulse} from "./dynamics.js?v=10.8";
+import {initializeDuties,renewDuty,advanceDuties,dutyRows,dutyLimit,urgentDuty} from "./duties.js?v=10.8";
+import {isRepeat,rememberLine,rememberTopic,topicsFor,freshLine} from "./dialogue.js?v=10.8";
+import {BEATS,newPlot,storyScene,chooseSpouse,livingBrothers,rivalPair,duelResult,localDialogue,advantageScore} from "./plot.js?v=10.8";
+import {lifeTarget,lifeValue,lifeBand,LIFE_LABELS,lifeReasons,advanceLife,chapter,rememberHighlight} from "./story.js?v=10.8";
+import {classify,recoveryFor,PLAN_ACTIONS,validate} from "./decision.js?v=10.8";
 import hari from "./agents/harikrishnan.js";
 import jeeva from "./agents/jeeva.js";
 import akshay from "./agents/akshay.js";
@@ -80,7 +82,7 @@ const nearest=(r,id,point,avoid=[])=>{
 // The engine is authoritative: a model proposes intentions, never mutates state.
 export const ROLES={crown:"Ruler",farmer:"Farmer",engineer:"Engineer",entertainer:"Entertainer",steward:"Steward",healer:"Healer"};
 export const MODES={lost:"Lost kingdom"};
-export const EVENTS={storm:"Thunderstorm",outage:"Power outage",shortage:"Food shortage",damage:"Equipment failure",calm:"Clear skies",festival:"Festival",election:"Royal election"};
+export const EVENTS={storm:"Thunderstorm",outage:"Power outage",shortage:"Food shortage",damage:"Equipment failure",calm:"Clear skies",festival:"Festival",election:"Royal election",accident:"Unexpected accident"};
 export const ACTIONS=["wait","move","eat","sleep","harvest","cook","repair","secure","music","exercise","read","experiment","heal","invite","claim","challenge","vote","court","partner","separate","fight","reconcile"];
 const JOBS={eat:["kitchen",7,"eat"],sleep:[null,25,"sleep"],harvest:["garden",13,"work"],cook:["kitchen",12,"work"],repair:["workshop",15,"work"],secure:["hall",10,"work"],music:["music",15,"music"],exercise:["gym",12,"exercise"],read:["library",12,"read"],experiment:["workshop",15,"work"],heal:["hall",10,"work"],wait:[null,8,"idle"]};
 const PUBLIC=ROOMS.filter(r=>!r.owner).map(r=>r.id);
@@ -107,9 +109,9 @@ export class World {
  constructor(options={}){
   this.settings=settings(options);this.tick=0;this.activeMs=0;this.speechClock=0;this.day=1;this.status="living";this.king="hari";this.seq=0;this.recent=[];this.outbox=[];this.calls={day:1,count:0};this.clockOffset=0;
   this.world={food:24,produce:12,stability:86,morale:75,damage:0,power:true,secure:true,weather:"clear",partner:null};
-  this.arcStage=0;this.plot=newPlot();this.coverage={};this.highlights=[];this.highlightCoverageFrom=1;this.roles={crown:"hari",farmer:"jeeva",engineer:"akshay",entertainer:"sugu",steward:"giri",healer:null};
+  this.arcStage=0;this.plot=newPlot(options.seed);this.coverage={};this.highlights=[];this.replayBuffer=[];this.highlightCoverageFrom=1;this.roles={crown:"hari",farmer:"jeeva",engineer:"akshay",entertainer:"sugu",steward:"giri",healer:null};
   this.residents={};this.meeting=null;this.election=null;this.activeSpeech=null;this.lastSpeech=null;this.proposals=[];this.lastEvent="Five brothers inherit the ruins of their kingdom.";this.nextBrain=0;this.nextRegular=0;this.nextSocial=0;this.socialCursor=0;this.queuedReply=null;this.scenePending=false;this.sceneRetryAt=0;this.cursor=0;this.urgent=[];this.pending=false;this.pendingActor=null;this.error="";this.brain=null;
-  for(const p of PEOPLE){const r=ROOM[p.start],pos=nearest(r,p.id,{x:r.x+r.w/2,y:r.y+r.h/2});this.residents[p.id]={id:p.id,...pos,prevX:pos.x,prevY:pos.y,direction:"down",home:p.home,present:p.id!=="witch",alive:true,health:100,energy:85,hunger:19,mood:75,jealousy:0,trust:Object.fromEntries(PEOPLE.filter(q=>q.id!==p.id).map(q=>[q.id,60])),memory:[],task:null,path:[],pose:"idle",bubble:null,reactionUntil:0,next:0,plan:[],goal:"",planExpires:0,spokenCount:0,lastSpokeTick:-1};}
+  for(const p of PEOPLE){const r=ROOM[p.start],pos=nearest(r,p.id,{x:r.x+r.w/2,y:r.y+r.h/2});this.residents[p.id]={id:p.id,...pos,prevX:pos.x,prevY:pos.y,direction:"down",home:p.home,present:p.id!=="witch",alive:true,traits:traitsFor(this.plot.seed,p.id),health:92+Math.round(value(this.plot.seed,p.id+"health")*8),energy:78+Math.round(value(this.plot.seed,p.id+"energy")*15),hunger:19,mood:64+Math.round(value(this.plot.seed,p.id+"mood")*20),jealousy:Math.round(value(this.plot.seed,p.id+"envy")*12),trust:Object.fromEntries(PEOPLE.filter(q=>q.id!==p.id).map(q=>[q.id,42+Math.round(value(this.plot.seed,p.id+q.id+"trust")*35)])),memory:[],task:null,path:[],pose:"idle",bubble:null,reactionUntil:0,next:0,plan:[],goal:"",planExpires:0,spokenCount:0,lastSpokeTick:-1};}
   initializeDuties(this);this.dialogueRecent=[];this.dialogueHashes=[];this.topicHistory=[];this.world.life=lifeTarget(this);this.world.lifeDelta=0;this.lifeBand=lifeBand(this.world.life);this.story=chapter(this);
   this.record("founding","The five brothers are the last heirs of a ruined kingdom. Hari wears the crown.");
  }
@@ -118,10 +120,10 @@ export class World {
  get fraction(){return Math.min(1,this.activeMs/this.duration)}
  publicSnapshot(){
   const residents=Object.fromEntries(Object.entries(this.residents).map(([id,a])=>{const {memory,trust,path,next,plan,...visible}=a;return [id,{...visible,queuedSteps:plan?.length||0}]}));
-  return copy({settings:this.settings,tick:this.tick,activeMs:this.activeMs,day:this.day,status:this.status,king:this.king,world:this.world,duties:this.duties,dialogueStats:this.dialogueStats||{ai:0,rules:0,story:0},lastAIResponseAt:this.lastAIResponseAt??null,roles:this.roles,coverage:this.coverage,arcStage:this.arcStage,plot:{chosen:this.plot.chosen,duels:this.plot.duels,completed:this.plot.completed.slice(),skipped:(this.plot.skipped||[]).slice(),next:this.plot.next},story:chapter(this),highlightCount:this.highlights?.length||0,residents,meeting:this.meeting?{topic:this.meeting.topic,host:this.meeting.host,room:this.meeting.room,phase:this.meeting.phase,bufferedLines:this.meeting.buffer?.length||0,participants:this.meeting.joined.slice(),storyScene:!!this.meeting.plotId,plotId:this.meeting.plotId||null,clash:this.meeting.clash||null}:null,election:this.election,activeSpeech:this.activeSpeech,lastSpeech:this.lastSpeech,speechClock:this.speechClock,recent:this.recent.slice(-24).map(({frame,...e})=>e),lastEvent:this.lastEvent,seq:this.seq,calls:this.calls,clockOffset:0});
+  return copy({settings:this.settings,tick:this.tick,activeMs:this.activeMs,day:this.day,status:this.status,king:this.king,world:this.world,duties:this.duties,dialogueStats:this.dialogueStats||{ai:0,rules:0,story:0},lastAIResponseAt:this.lastAIResponseAt??null,roles:this.roles,coverage:this.coverage,arcStage:this.arcStage,plot:{chosen:this.plot.chosen,duels:this.plot.duels,schedule:this.plot.schedule,resolution:this.plot.resolution,outcomes:this.plot.outcomes||[],completed:this.plot.completed.slice(),skipped:(this.plot.skipped||[]).slice(),next:this.plot.next},story:chapter(this),highlightCount:this.highlights?.length||0,replay:publicReplay(this),residents,meeting:this.meeting?{topic:this.meeting.topic,host:this.meeting.host,room:this.meeting.room,phase:this.meeting.phase,bufferedLines:this.meeting.buffer?.length||0,participants:this.meeting.joined.slice(),storyScene:!!this.meeting.plotId,plotId:this.meeting.plotId||null,clash:this.meeting.clash||null}:null,election:this.election,activeSpeech:this.activeSpeech,lastSpeech:this.lastSpeech,speechClock:this.speechClock,recent:this.recent.slice(-24).map(({frame,...e})=>e),lastEvent:this.lastEvent,seq:this.seq,calls:this.calls,clockOffset:0});
  }
  snapshot(){const {brain,pending,pendingActor,scenePending,sceneRetryAt,error,outbox,...state}=this;return copy(state)}
- static restore(state){const w=new World(state.settings);Object.assign(w,copy(state));w.settings=settings(state.settings);w.arcStage=Number.isInteger(state.arcStage)?state.arcStage:0;if(!state.plot){w.plot=newPlot();if(w.world?.partner)w.plot.chosen=w.world.partner;if(w.activeMs>0&&w.status==="living"){w.plot.next=w.world?.partner?BEATS.findIndex(b=>b.id==="feud"):0;}}if(!Array.isArray(state.highlights)||state.highlightCoverageFrom!==1){w.highlights=Array.isArray(state.highlights)?state.highlights:[];w.highlightCoverageFrom=state.highlightCoverageFrom||((Number(state.seq)||0)+1);}w.coverage=state.coverage||{};if(!state.duties)initializeDuties(w);w.dialogueRecent=Array.isArray(state.dialogueRecent)?state.dialogueRecent.slice(-36):[];w.dialogueHashes=Array.isArray(state.dialogueHashes)?state.dialogueHashes.slice(-256):[];w.topicHistory=Array.isArray(state.topicHistory)?state.topicHistory.slice(-10):[];if(!state.dialogueHashes)for(const e of state.recent||[])if(e.dialogue?.text&&e.actor)rememberLine(w,e.actor,e.dialogue.text);w.world.life=lifeValue(w);w.world.lifeDelta=Number(w.world.lifeDelta)||0;w.lifeBand=lifeBand(w.world.life);w.story=chapter(w);w.outbox=[];w.pending=false;w.pendingActor=null;w.scenePending=false;w.sceneRetryAt=0;w.brain=null;w.error="";for(const key of ["recovery","sceneRecovery","decisionRecovery"]){if(w[key]&&w[key].kind!=="lease"&&!w[key].until)w[key].until=Date.now();}for(const a of Object.values(w.residents)){a.advantageXP=Number(a.advantageXP)||0;a.plan=Array.isArray(a.plan)?a.plan.filter(s=>s&&PLAN_ACTIONS.includes(s.action)).slice(0,4):[];a.goal=clean(a.goal,100);a.planExpires=Number(a.planExpires)||0;const spoken=(w.recent||[]).filter(e=>e.type==="speech"&&e.actor===a.id);a.spokenCount=Number.isFinite(a.spokenCount)?a.spokenCount:spoken.length;a.lastSpokeTick=Number.isFinite(a.lastSpokeTick)?a.lastSpokeTick:spoken.at(-1)?.tick??-1;}if(w.meeting){w.meeting.buffer=Array.isArray(w.meeting.buffer)?w.meeting.buffer.slice(0,20):[];w.meeting.sceneVersion=Number(w.meeting.sceneVersion)||0;w.meeting.batchCount=Number(w.meeting.batchCount)||0;w.meeting.rewriteRequested=false;}if(w.status==="living"&&w.world.partner&&w.residents[w.world.partner]?.alive){w.king=w.world.partner;w.roles.crown=w.world.partner;w.election=null;}if(w.settings.budget===0)w.nextRegular=Math.min(w.nextRegular||0,w.tick+1);if(w.meeting&&!w.meeting.id)w.meeting.id="legacy-"+w.seq;if(w.queuedReply?.meetingId!==w.meeting?.id)w.queuedReply=null;return w}
+ static restore(state){const w=new World(state.settings);Object.assign(w,copy(state));w.settings=settings(state.settings);w.arcStage=Number.isInteger(state.arcStage)?state.arcStage:0;if(!state.plot){w.plot=newPlot();if(w.world?.partner)w.plot.chosen=w.world.partner;if(w.activeMs>0&&w.status==="living"){w.plot.next=w.world?.partner?BEATS.findIndex(b=>b.id==="feud"):0;}}if(!Array.isArray(state.highlights)||state.highlightCoverageFrom!==1){w.highlights=Array.isArray(state.highlights)?state.highlights:[];w.highlightCoverageFrom=state.highlightCoverageFrom||((Number(state.seq)||0)+1);}w.replayBuffer=Array.isArray(state.replayBuffer)?state.replayBuffer.slice(-80):[];w.plot.version=2;w.plot.schedule=Array.isArray(w.plot.schedule)&&w.plot.schedule.length===BEATS.length?w.plot.schedule:BEATS.map(b=>b.at);w.plot.counter=Number.isSafeInteger(w.plot.counter)?w.plot.counter:0;w.plot.peaceActs=Number(w.plot.peaceActs)||0;w.plot.violence=Number(w.plot.violence)||w.plot.duels||0;w.plot.outcomes=Array.isArray(w.plot.outcomes)?w.plot.outcomes.slice(-20):[];if(!Number.isFinite(w.plot.nextPulse))w.plot.nextPulse=w.fraction+.12;w.coverage=state.coverage||{};if(!state.duties)initializeDuties(w);w.dialogueRecent=Array.isArray(state.dialogueRecent)?state.dialogueRecent.slice(-36):[];w.dialogueHashes=Array.isArray(state.dialogueHashes)?state.dialogueHashes.slice(-256):[];w.topicHistory=Array.isArray(state.topicHistory)?state.topicHistory.slice(-10):[];if(!state.dialogueHashes)for(const e of state.recent||[])if(e.dialogue?.text&&e.actor)rememberLine(w,e.actor,e.dialogue.text);w.world.life=lifeValue(w);w.world.lifeDelta=Number(w.world.lifeDelta)||0;w.lifeBand=lifeBand(w.world.life);w.story=chapter(w);w.outbox=[];w.pending=false;w.pendingActor=null;w.scenePending=false;w.sceneRetryAt=0;w.brain=null;w.error="";for(const key of ["recovery","sceneRecovery","decisionRecovery"]){if(w[key]&&w[key].kind!=="lease"&&!w[key].until)w[key].until=Date.now();}for(const a of Object.values(w.residents)){a.traits=a.traits||traitsFor(w.plot.seed,a.id);a.advantageXP=Number(a.advantageXP)||0;a.plan=Array.isArray(a.plan)?a.plan.filter(s=>s&&PLAN_ACTIONS.includes(s.action)).slice(0,4):[];a.goal=clean(a.goal,100);a.planExpires=Number(a.planExpires)||0;const spoken=(w.recent||[]).filter(e=>e.type==="speech"&&e.actor===a.id);a.spokenCount=Number.isFinite(a.spokenCount)?a.spokenCount:spoken.length;a.lastSpokeTick=Number.isFinite(a.lastSpokeTick)?a.lastSpokeTick:spoken.at(-1)?.tick??-1;}if(w.meeting){w.meeting.buffer=Array.isArray(w.meeting.buffer)?w.meeting.buffer.slice(0,20):[];w.meeting.sceneVersion=Number(w.meeting.sceneVersion)||0;w.meeting.batchCount=Number(w.meeting.batchCount)||0;w.meeting.rewriteRequested=false;}if(w.settings.budget===0)w.nextRegular=Math.min(w.nextRegular||0,w.tick+1);if(w.meeting&&!w.meeting.id)w.meeting.id="legacy-"+w.seq;if(w.queuedReply?.meetingId!==w.meeting?.id)w.queuedReply=null;return w}
  archiveFrame(){
   const residents={};
   for(const [id,a] of Object.entries(this.residents)){
@@ -131,7 +133,7 @@ export class World {
  }
  record(type,text,actor=null,source=null){
   const e={seq:++this.seq,day:this.day,tick:this.tick,at:this.activeMs,type,actor,text:clean(text,400),...(source?{source}:{}),...(type==="speech"&&this.activeSpeech?{dialogue:{text:this.activeSpeech.text,to:this.activeSpeech.to||null,source:this.activeSpeech.source,duration:this.activeSpeech.duration}}:{})};
-  this.highlights=rememberHighlight(this.highlights||[],e);e.frame=this.archiveFrame();
+  this.highlights=rememberHighlight(this.highlights||[],e);e.frame=this.archiveFrame();this.replayBuffer=retainReplay(this.replayBuffer,e,this.highlights);
   this.outbox.push(e);this.recent.push({...e,frame:undefined});if(this.recent.length>40)this.recent.shift();
   for(const a of this.living)if(type!=="speech"||this.meeting?.joined.includes(a.id)||actor===a.id){a.memory.push({day:this.day,text:e.text});if(a.memory.length>12)a.memory.shift()}
  }
@@ -198,35 +200,56 @@ export class World {
    case "music":w.morale=pct(w.morale+(a.id==="sugu"?13:9));for(const b of this.living){b.mood=pct(b.mood+6);if(a.id==="sugu"&&b.id!==a.id)b.trust[a.id]=pct((b.trust[a.id]||50)+2);}note="raised morale with a performance";break;
    case "exercise":a.health=pct(a.health+(a.id==="jeeva"?6:4));a.energy=pct(a.energy-(a.id==="jeeva"?4:7));break;
    case "read":a.mood=pct(a.mood+4);break;
-   case "experiment":if(Math.random()<(a.id==="hari"?.18:.3)){w.damage=Math.min(8,w.damage+1);note="an experiment malfunctioned"}else{w.stability=pct(w.stability+4);note="invented an improvement"}break;
+   case "experiment":if(draw(this,"experiment:"+a.id)<(a.id==="hari"?.18:.3)){w.damage=Math.min(8,w.damage+1);note="an experiment malfunctioned"}else{w.stability=pct(w.stability+4);note="invented an improvement"}break;
    case "heal":{const b=this.residents[t.target]||a;if(b.alive&&b.present&&roomAt(b.x,b.y)===roomAt(a.x,a.y)){b.health=pct(b.health+14);note="helped "+BY_ID[b.id].short+" recover"}else{a.health=pct(a.health+6)}break}
   }
   const duty=renewDuty(this,t.action,a.id,t.action!=="cook"||Boolean(note));if(BY_ID[a.id].advantage?.jobs.includes(t.action)&&(t.action!=="experiment"||note==="invented an improvement")&&(t.action!=="cook"||note))a.advantageXP=pct((a.advantageXP||0)+3);if(note){const key=t.action;const previous=a.workLog?.[key]??-Infinity;if(!a.workLog)a.workLog={};if(this.tick-previous>=160||["repair","secure","experiment"].includes(key)){a.workLog[key]=this.tick;this.record("work",BY_ID[a.id].short+" "+note+".",a.id)}}
   a.task=null;a.pose="idle";a.next=this.tick+8;if(t.source==="routine")a.routineAt=this.tick+32;
  }
- event(kind,description=""){
+ event(kind,description="",natural=false){
   if(this.status!=="living")return false;
   const w=this.world;
-  if(kind==="custom"){const t=description.toLowerCase();if(/clear skies|storm.*(end|over|stop)/.test(t))kind="calm";else if(/storm|thunder|heavy rain/.test(t))kind="storm";else if(/blackout|power outage|power failure/.test(t))kind="outage";else if(/food shortage|famine|no food/.test(t))kind="shortage";else if(/equipment.*(fail|break)|broken machinery/.test(t))kind="damage";else if(/election|vote.*king/.test(t))kind="election";}
-  switch(kind){case "storm":w.weather="storm";w.secure=false;break;case "outage":w.power=false;w.damage=Math.max(2,w.damage);break;case "shortage":w.food=Math.min(3,w.food);w.produce=Math.min(2,w.produce);break;case "damage":w.damage=Math.min(8,w.damage+3);break;case "calm":w.weather="clear";break;case "festival":w.morale=pct(w.morale+8);break;case "election":this.startElection("The crown is challenged.");break}
-  this.lastEvent=clean(description,180)||EVENTS[kind]||"A new circumstance arises.";this.nextSocial=this.tick;this.invalidateScene();
-  this.record("god",this.lastEvent);return true;
+  if(kind==="custom"){const t=description.toLowerCase();if(/clear skies|storm.*(end|over|stop)/.test(t))kind="calm";else if(/storm|thunder|heavy rain/.test(t))kind="storm";else if(/blackout|power outage|power failure/.test(t))kind="outage";else if(/food shortage|famine|no food/.test(t))kind="shortage";else if(/equipment.*(fail|break)|broken machinery/.test(t))kind="damage";else if(/el+l?ec?tion|el[e]?ction|vote.*king/.test(t))kind="election";else if(/accident|injury|illness/.test(t))kind="accident";}
+  const severity=1+Math.floor(draw(this,"severity:"+kind)*3);let detail="";
+  switch(kind){
+   case "storm":w.weather="storm";w.secure=false;w.damage=Math.min(8,w.damage+(severity===3?2:0));detail=severity===3?"A severe storm damages part of the castle.":"The residents must secure their shelter.";break;
+   case "outage":w.power=false;w.damage=Math.max(severity,w.damage);detail="Repairs require "+w.damage+" units of equipment restoration.";break;
+   case "shortage":w.food=Math.max(0,w.food-(4+severity*5));w.produce=Math.max(0,w.produce-severity*2);detail=w.food+" meals remain.";break;
+   case "damage":w.damage=Math.min(8,w.damage+severity);detail="Equipment damage is now "+w.damage+".";break;
+   case "calm":w.weather="clear";detail="Conditions ease.";break;
+   case "festival":w.morale=pct(w.morale+5+severity*3);for(const a of this.living){a.jealousy=pct(a.jealousy-3*severity);a.mood=pct(a.mood+severity*2);}detail="The shared celebration eases tension.";break;
+   case "election":this.startElection("The residents call a royal election.");detail="Each living brother may vote; the result is not predetermined.";break;
+   case "accident":detail="An unexpected accident places a resident in danger.";break;
+  }
+  this.lastEvent=(clean(description,130)||EVENTS[kind]||(kind==="accident"?"Accident":"An unexpected circumstance arises."))+(detail?" "+detail:"");this.nextSocial=this.tick;this.invalidateScene();
+  this.record(natural?"crisis":"god",this.lastEvent);
+  // Severe physical events can hurt a vulnerable resident. The victim and outcome depend on
+  // current health, resilience, castle conditions and a fresh draw, not a predetermined name.
+  if(kind==="accident"||(["storm","damage","outage"].includes(kind)&&severity===3&&draw(this,"hazard-trigger")<.22)){
+   const victim=weighted(this,this.living,a=>8+(100-a.health)*.5+(100-(a.traits?.resilience||50))*.28+(a.id==="witch"&&kind==="accident"?8:0),"hazard-victim");
+   if(victim){const fatalRisk=Math.min(.55,.12+severity*.07+(w.secure?0:.06)+w.damage*.015),major=draw(this,"hazard-injury")<fatalRisk;
+    const damage=major?Math.round(72+draw(this,"critical-injury")*44):Math.round(12+severity*9+(100-(victim.traits?.resilience||50))*.12);
+    victim.health=pct(victim.health-damage);this.record("risk",BY_ID[victim.id].short+" is injured in the "+(kind==="accident"?"accident":EVENTS[kind].toLowerCase())+". Health "+Math.round(victim.health)+"%.",victim.id);
+    if(victim.health<=0)this.death(victim);
+   }
+  }
+  return true;
  }
  startElection(reason){
-  if(this.election)return;if(this.world.partner&&this.residents[this.world.partner]?.alive){this.record("tension",reason+" The marriage law still protects the reigning crown.");return;}const eligible=this.living.filter(a=>BROTHERS.includes(a.id)).map(a=>a.id);
-  if(!eligible.length)return;
-  this.election={votes:{},eligible,deadline:this.tick+Math.min(Math.round(300*this.settings.dayMinutes/10),Math.max(20,Math.floor((this.duration-this.activeMs)/250*.25)))};this.record("election",reason);
+  if(this.election)return;const eligible=this.living.filter(a=>BROTHERS.includes(a.id)).map(a=>a.id);
+  if(!eligible.length)return;this.election={votes:{},eligible,deadline:this.tick+Math.min(100,Math.max(12,Math.floor((this.duration-this.activeMs)/250*.20)))};this.record("election",reason);
  }
  finishElection(){
-  if(!this.election)return;
-  if(this.world.partner&&this.residents[this.world.partner]?.alive){this.king=this.world.partner;this.roles.crown=this.king;this.election=null;return;}
-  const candidates=this.living.filter(a=>BROTHERS.includes(a.id)).map(a=>a.id),votes=this.election.votes;
-  const count=id=>Object.values(votes).filter(v=>v===id).length;
-  const sorted=candidates.sort((a,b)=>count(b)-count(a)||(a===this.king?-1:b===this.king?1:BY_ID[b].age-BY_ID[a].age));
-  const old=this.king;this.king=sorted[0]||null;this.roles.crown=this.king;this.election=null;
-  if(this.king&&old!==this.king)this.record("coronation",BY_ID[this.king].short+" inherits the crown.",this.king);
-  else if(this.king)this.record("election",BY_ID[this.king].short+" retains the crown.",this.king);
+  if(!this.election)return;const candidates=livingBrothers(this),votes=this.election.votes;
+  if(!candidates.length){this.election=null;return;}
+  for(const voter of candidates)if(!candidates.includes(votes[voter])){votes[voter]=electionChoice(this,voter,candidates);this.record("vote",BY_ID[voter].short+" votes for "+BY_ID[votes[voter]].short+".",voter);}
+  const count=id=>candidates.filter(x=>votes[x]===id).length,max=Math.max(...candidates.map(count));
+  const tied=candidates.filter(id=>count(id)===max),winner=tied.length===1?tied[0]:electionChoice(this,tied[Math.floor(draw(this,"tie-elector")*tied.length)],tied);
+  const old=this.king;this.king=winner;this.roles.crown=winner;this.election=null;
+  if(old!==winner){this.record("coronation",BY_ID[winner].short+" wins the royal election with "+max+" vote"+(max===1?"":"s")+".",winner);for(const id of candidates)if(id!==winner)this.residents[id].jealousy=pct(this.residents[id].jealousy+(this.residents[id].traits?.ambition||50)*.08);}
+  else this.record("election",BY_ID[winner].short+" retains the crown after the vote.",winner);
  }
+
  arrive(){
   const a=this.residents.witch;if(a.present)return;a.present=true;this.roles.healer="witch";this.nextSocial=this.tick;if(this.meeting&&!this.meeting.plotId)this.meeting.yieldForNyra=true;this.record("arrival","Nyra, an adult wandering witch, arrives. The ancient law declares that her freely chosen spouse becomes the king.","witch");
  }
@@ -234,6 +257,7 @@ export class World {
   if(!a.alive)return;a.alive=false;a.plan=[];a.goal="";a.task=null;a.path=[];a.pose="idle";a.bubble=null;
   for(const role of Object.keys(this.roles))if(this.roles[role]===a.id){this.roles[role]=null;this.record("vacancy",ROLES[role]+" is now vacant.",a.id)}
   if(this.world.partner===a.id||a.id==="witch"){this.world.partner=null;this.residents.witch.home="witch"}
+  if(a.id==="witch"&&this.status==="living"){for(const b of this.living)b.jealousy=pct(b.jealousy-18);this.plot.resolution=decideResolution(this);this.record("chapter","Nyra is gone. The brothers must choose whether to reconcile or continue competing.");}
   if(this.king===a.id){this.king=null;if(this.status==="living")this.startElection("The crown is vacant. The survivors must choose a successor.")}
   this.world.stability=pct(this.world.stability-9);this.world.life=pct(lifeValue(this)-8);this.world.lifeDelta=-8;this.invalidateScene();this.record("death",BY_ID[a.id].short+" has perished. The kingdom must carry on without them.",a.id);if(this.status==="living")this.updateCoverage();
  }
@@ -263,18 +287,18 @@ export class World {
  }
  relationship(a,d){
   const b=this.residents[d.target],w=this.world;
-  if(d.action==="separate"&&!this.plot.chosen&&(a.id==="witch"||a.id===w.partner)&&w.partner){w.partner=null;this.residents.witch.home="witch";this.record("relationship",BY_ID[a.id].short+" ends the marriage. The crown is contested again.",a.id);this.startElection("The royal marriage has ended.");return true}
+  if(d.action==="separate"&&(a.id==="witch"||a.id===w.partner)&&w.partner){w.partner=null;this.residents.witch.home="witch";this.record("relationship",BY_ID[a.id].short+" ends the marriage. The crown is contested again.",a.id);this.startElection("The royal marriage has ended.");return true}
   if(!b?.alive||!b.present||a.id===b.id||roomAt(a.x,a.y)!==roomAt(b.x,b.y)||dist(a,b)>12)return false;
   if(d.action==="court"&&BROTHERS.includes(a.id)&&b.id==="witch"){if(!this.proposals.includes(a.id)){this.proposals.push(a.id);this.record("courtship",BY_ID[a.id].short+" expresses interest in Nyra. Her decision is her own.",a.id)}return true}
   if(d.action==="partner"&&d.story===true&&!this.plot.chosen&&a.id==="witch"&&BROTHERS.includes(b.id)&&this.proposals.includes(b.id)&&!w.partner){
    const previousKing=this.king;this.plot.chosen=b.id;w.partner=b.id;a.home=b.home;this.king=b.id;this.roles.crown=b.id;this.election=null;
-   for(const c of this.living)if(c.id!==b.id&&BROTHERS.includes(c.id))c.jealousy=pct(c.jealousy+(this.proposals.includes(c.id)?45:30));
+   for(const c of this.living)if(c.id!==b.id&&BROTHERS.includes(c.id))c.jealousy=pct(c.jealousy+12+(c.traits?.ambition||50)*.35-(c.traits?.empathy||50)*.12);
    this.record("relationship","Nyra accepts "+BY_ID[b.id].short+"’s confession and freely marries him. Her chosen husband becomes king.","witch");
    this.record("coronation",BY_ID[b.id].short+(previousKing===b.id?" confirms":" inherits")+" the crown through the royal marriage.",b.id);return true;
   }
-  if(d.action==="reconcile"){a.jealousy=pct(a.jealousy-35);b.jealousy=pct(b.jealousy-35);a.trust[b.id]=pct(a.trust[b.id]+20);b.trust[a.id]=pct(b.trust[a.id]+20);w.morale=pct(w.morale+(a.id==="giri"?9:5));if(a.id==="giri")a.advantageXP=pct((a.advantageXP||0)+5);this.record("peace",BY_ID[a.id].short+" and "+BY_ID[b.id].short+" make peace.",a.id);return true}
+  if(d.action==="reconcile"){a.jealousy=pct(a.jealousy-35);b.jealousy=pct(b.jealousy-35);a.trust[b.id]=pct(a.trust[b.id]+20);b.trust[a.id]=pct(b.trust[a.id]+20);w.morale=pct(w.morale+(a.id==="giri"?9:5));this.plot.peaceActs=(this.plot.peaceActs||0)+1;if(a.id==="giri")a.advantageXP=pct((a.advantageXP||0)+5);this.record("peace",BY_ID[a.id].short+" and "+BY_ID[b.id].short+" make peace.",a.id);return true}
   if(d.action==="fight"&&this.arcStage>=3&&BROTHERS.includes(a.id)&&BROTHERS.includes(b.id)&&(a.jealousy>25||a.trust[b.id]<35||this.election)){
-   a.health=pct(a.health-13);b.health=pct(b.health-23);a.energy=pct(a.energy-13);b.energy=pct(b.energy-10);a.trust[b.id]=pct(a.trust[b.id]-20);b.trust[a.id]=pct(b.trust[a.id]-25);w.morale=pct(w.morale-12);w.stability=pct(w.stability-5);this.record("conflict",BY_ID[a.id].short+" and "+BY_ID[b.id].short+" clash. Both suffer injuries.",a.id);return true;
+   const outcome=duelResult(this,[a.id,b.id]);for(const r of [a,b]){r.health=pct(r.health-(r.id===outcome.winner?6:14)-Math.floor(draw(this,"injury")*12));r.energy=pct(r.energy-8);}this.plot.violence=(this.plot.violence||0)+1;if(tensionLevel(this)>70)this.plot.resolution="war";a.trust[b.id]=pct(a.trust[b.id]-20);b.trust[a.id]=pct(b.trust[a.id]-25);w.morale=pct(w.morale-12);w.stability=pct(w.stability-5);this.record("conflict",BY_ID[a.id].short+" and "+BY_ID[b.id].short+" clash. Both suffer injuries.",a.id);return true;
   }
   return false;
  }
@@ -310,7 +334,7 @@ export class World {
   return this.job(a,d.action,d.target||d.room);
  }
  observation(a,purpose){
-  return {purpose,day:this.day,mode:this.settings.mode,self:{id:a.id,health:Math.round(a.health),energy:Math.round(a.energy),hunger:Math.round(a.hunger),mood:Math.round(a.mood),jealousy:Math.round(a.jealousy),trust:a.trust,room:roomAt(a.x,a.y),responsibilities:Object.keys(this.roles).filter(r=>this.roles[r]===a.id),temporaryDuties:Object.keys(this.coverage||{}).filter(r=>this.coverage[r]===a.id),home:a.home,goal:a.goal||"",queuedSteps:a.plan||[],task:a.task?.action||"idle",memory:a.memory,advantage:BY_ID[a.id].advantage,advantageXP:a.advantageXP||0,recentSpeech:(this.dialogueRecent||[]).filter(x=>x.id===a.id).slice(-10).map(x=>x.text)},world:{...this.world,duties:dutyRows(this),roles:this.roles,coverage:this.coverage,arcStage:this.arcStage,plot:{chosen:this.plot.chosen,duels:this.plot.duels,completed:this.plot.completed.slice(),skipped:(this.plot.skipped||[]).slice(),next:this.plot.next},story:chapter(this),arc:this.arcContext(),risk:lifeReasons(this),king:this.king,lastEvent:this.lastEvent,proposals:this.proposals},people:this.living.filter(b=>a.id!==b.id).map(b=>({id:b.id,name:BY_ID[b.id].name,room:roomAt(b.x,b.y),health:Math.round(b.health),hunger:Math.round(b.hunger),jealousy:Math.round(b.jealousy),nearby:this.nearby(a,b),available:this.socialAvailable(b)})),meeting:this.meeting?{topic:this.meeting.topic,room:this.meeting.room,host:this.meeting.host,joined:this.meeting.joined,turns:this.meeting.turns.slice(-8)}:null,election:this.election};
+  return {purpose,day:this.day,mode:this.settings.mode,self:{id:a.id,health:Math.round(a.health),energy:Math.round(a.energy),hunger:Math.round(a.hunger),mood:Math.round(a.mood),jealousy:Math.round(a.jealousy),trust:a.trust,room:roomAt(a.x,a.y),responsibilities:Object.keys(this.roles).filter(r=>this.roles[r]===a.id),temporaryDuties:Object.keys(this.coverage||{}).filter(r=>this.coverage[r]===a.id),home:a.home,goal:a.goal||"",queuedSteps:a.plan||[],task:a.task?.action||"idle",memory:a.memory,advantage:BY_ID[a.id].advantage,traits:a.traits,advantageXP:a.advantageXP||0,recentSpeech:(this.dialogueRecent||[]).filter(x=>x.id===a.id).slice(-10).map(x=>x.text)},world:{...this.world,duties:dutyRows(this),roles:this.roles,coverage:this.coverage,arcStage:this.arcStage,plot:{chosen:this.plot.chosen,duels:this.plot.duels,schedule:this.plot.schedule,resolution:this.plot.resolution,outcomes:this.plot.outcomes||[],completed:this.plot.completed.slice(),skipped:(this.plot.skipped||[]).slice(),next:this.plot.next},story:chapter(this),arc:this.arcContext(),risk:lifeReasons(this),king:this.king,lastEvent:this.lastEvent,proposals:this.proposals},people:this.living.filter(b=>a.id!==b.id).map(b=>({id:b.id,name:BY_ID[b.id].name,room:roomAt(b.x,b.y),health:Math.round(b.health),hunger:Math.round(b.hunger),jealousy:Math.round(b.jealousy),traits:b.traits,nearby:this.nearby(a,b),available:this.socialAvailable(b)})),meeting:this.meeting?{topic:this.meeting.topic,room:this.meeting.room,host:this.meeting.host,joined:this.meeting.joined,turns:this.meeting.turns.slice(-8)}:null,election:this.election};
  }
  selectDecision(){
   const m=this.meeting;
@@ -375,24 +399,31 @@ export class World {
  }
  advanceNarrative(){
   const f=this.fraction;
-  if(f>=.12&&this.arcStage<1){this.arcStage=1;if(!this.residents.witch.present)this.arrive();else this.nextSocial=this.tick;this.record("chapter","The ancient marriage law takes effect: Nyra may freely choose a spouse, and that brother becomes king.");}
-  if(f>=.28&&this.arcStage<2){this.arcStage=2;this.invalidateScene();this.nextSocial=this.tick;this.record("chapter","Courtship and ambition: the brothers face the choice of pursuing the crown or protecting the family.");}
-  if(f>=.50&&this.arcStage<3){this.arcStage=3;this.invalidateScene();this.nextSocial=this.tick;this.record("tension","The struggle for power intensifies as the era moves toward its conclusion.");if(!this.world.partner&&!this.election)this.startElection("The brothers face a contested crown while the marriage remains unresolved.");}
-  if(f>=.78&&this.arcStage<4){this.arcStage=4;this.invalidateScene();this.nextSocial=this.tick;this.record("chapter","The final reckoning: the brothers must resolve the struggle before the era ends.");}
+  if(f>=this.plot.nextPulse&&f<.89){this.plot.nextPulse=nextPulse(this);this.event(naturalEvent(this),"",true);}
+  if(f>=(this.plot.schedule?.[1]??.12)&&this.arcStage<1){this.arcStage=1;if(!this.residents.witch.present)this.arrive();else this.nextSocial=this.tick;this.record("chapter","The ancient marriage law takes effect: Nyra may freely choose a spouse, and that brother becomes king.");}
+  if(f>=(this.plot.schedule?.[2]??.27)&&this.arcStage<2){this.arcStage=2;this.invalidateScene();this.nextSocial=this.tick;this.record("chapter","Courtship and ambition: the brothers face the choice of pursuing the crown or protecting the family.");}
+  if(f>=(this.plot.schedule?.[4]??.50)&&this.arcStage<3){this.arcStage=3;this.invalidateScene();this.nextSocial=this.tick;this.record("tension","The struggle for power intensifies as the era moves toward its conclusion.");if(!this.world.partner&&!this.election)this.startElection("The brothers may vote on the crown while the marriage remains unresolved.");}
+  if(f>=(this.plot.schedule?.[7]??.76)&&this.arcStage<4){this.arcStage=4;this.invalidateScene();this.nextSocial=this.tick;this.record("chapter","The final council approaches. Peace, a final challenge or collapse are possible.");}
  }
- arcContext(){return {stage:this.arcStage,fraction:Math.round(this.fraction*100),durationMinutes:this.settings.durationMinutes,minutesRemaining:Math.max(0,Math.ceil((this.duration-this.activeMs)/60000)),law:"Nyra chooses one confessing brother at the royal decision scene, based on relationships and preferences. The story director schedules the marriage, crown transfer, and final challenges. Individual AI choices influence trust, work, and health. Chosen husband: "+(this.plot.chosen||"not chosen yet")+". Do not repeat the royal decision or invent a new marriage."};}
+ arcContext(){return {stage:this.arcStage,fraction:Math.round(this.fraction*100),durationMinutes:this.settings.durationMinutes,minutesRemaining:Math.max(0,Math.ceil((this.duration-this.activeMs)/60000)),law:"Nyra chooses one confessing brother at the royal decision scene, based on relationships and preferences. The story director schedules opportunities, not a winner. A subsequent election can change the ruler; the brothers may negotiate peace, fight, or lose the kingdom. Nyra may die. Individual AI choices influence trust, work, and health. Chosen husband: "+(this.plot.chosen||"not chosen yet")+". Do not invent completed events. The current outcome is not fixed."};}
+ settleSuccession(){
+  if(this.status!=="living")return;
+  if(!this.plot.resolution)this.plot.resolution=decideResolution(this);
+  // Only the unresolved war branch eliminates claimants. A peace branch elects
+  // one ruler without forcing the other brothers to die.
+  if(this.plot.resolution==="war")while(livingBrothers(this).length>1){if(!this.resolveDuel(rivalPair(this)))break;}
+  if(this.election)this.finishElection();
+  if(!livingBrothers(this).includes(this.king)&&livingBrothers(this).length){this.startElection("The last council must settle the crown.");this.finishElection();}
+ }
  finalizeEra(){
   if(this.status!=="living")return;
-  while(livingBrothers(this).length>1){if(!this.resolveDuel(rivalPair(this)))break;}
+  this.settleSuccession();
   if(lifeValue(this)<=0){this.finishWorld("fallen","The final struggle destroys the kingdom. No dynasty remains.");return;}
-  const alive=this.living.filter(a=>BROTHERS.includes(a.id));
-  if(!alive.length){this.finishWorld("fallen","No brother remains to inherit the crown. The lost kingdom has fallen.");return;}
-  const consort=alive.find(a=>a.id===this.world.partner);
-  if(consort){this.king=consort.id;this.roles.crown=consort.id;this.election=null;}
-  else if(this.election)this.finishElection();
-  if(!alive.some(a=>a.id===this.king)){this.king=alive.slice().sort((a,b)=>BY_ID[b.id].age-BY_ID[a.id].age)[0].id;this.roles.crown=this.king;this.record("coronation",BY_ID[this.king].short+" inherits the vacant crown at the end of the era.",this.king);}
-  this.finishWorld("completed",BY_ID[this.king].short+" remains the final king. "+this.living.length+" residents survive; kingdom life "+Math.round(lifeValue(this))+"%.");
+  const brothers=livingBrothers(this);if(!brothers.length){this.finishWorld("fallen","No brother remains to inherit the crown. The lost kingdom has fallen.");return;}
+  const ending=brothers.length===1?"last heir":"recognized ruler after a negotiated peace";
+  this.finishWorld("completed",BY_ID[this.king].short+" is the "+ending+". "+this.living.length+" residents survive; kingdom life "+Math.round(lifeValue(this))+"%.");
  }
+
  // Fair social scheduling creates opportunities, not scripted dialogue. The
  // planner still owns individual work, invitations, votes and relationships.
  recoveryActive(r,now=Date.now()){return !!r&&(r.kind==="lease"||Number(r.until)>now);}
@@ -445,7 +476,7 @@ export class World {
   this.record("meeting",group.map(a=>BY_ID[a.id].short).join(", ")+" gather for a conversation in "+ROOM[room].name+".");
  }
  sceneObservation(m){
-  const participants=m.joined.map(id=>this.residents[id]).filter(a=>a?.alive&&a.present&&!m.done.includes(a.id)).map(a=>({id:a.id,name:BY_ID[a.id].name,personality:BY_ID[a.id].personality,advantage:BY_ID[a.id].advantage,advantageXP:a.advantageXP||0,history:BY_ID[a.id].history,health:Math.round(a.health),hunger:Math.round(a.hunger),energy:Math.round(a.energy),jealousy:Math.round(a.jealousy),trust:a.trust,goal:a.goal||"",duties:Object.keys(this.roles).filter(r=>this.effectiveRole(r)===a.id),memory:a.memory.slice(-5),spokenCount:a.spokenCount||0}));
+  const participants=m.joined.map(id=>this.residents[id]).filter(a=>a?.alive&&a.present&&!m.done.includes(a.id)).map(a=>({id:a.id,name:BY_ID[a.id].name,personality:BY_ID[a.id].personality,advantage:BY_ID[a.id].advantage,traits:a.traits,advantageXP:a.advantageXP||0,history:BY_ID[a.id].history,health:Math.round(a.health),hunger:Math.round(a.hunger),energy:Math.round(a.energy),jealousy:Math.round(a.jealousy),trust:a.trust,goal:a.goal||"",duties:Object.keys(this.roles).filter(r=>this.effectiveRole(r)===a.id),memory:a.memory.slice(-5),spokenCount:a.spokenCount||0}));
   return {purpose:"scene",day:this.day,topic:m.topic,room:m.room,participants,world:{...this.world,duties:dutyRows(this),roles:this.roles,coverage:this.coverage,king:this.king,proposals:this.proposals,story:chapter(this),arc:this.arcContext(),risk:lifeReasons(this),lastEvent:this.lastEvent},election:this.election,recentTurns:m.turns.slice(-6),recentSpeech:(this.dialogueRecent||[]).slice(-18),requiredLines:m.plotId?(m.buffer||[]).map(t=>({speaker:t.speaker,say:t.say,action:t.action,target:t.target})):undefined,queuedBeforeNext:(m.buffer||[]).map(t=>({speaker:t.speaker,say:t.say,action:t.action,actionTarget:t.actionTarget}))};
  }
  async thinkScene(){
@@ -503,10 +534,10 @@ export class World {
   }
  }
  // The director runs independently of Gemini and serializes all key story beats.
- plotDue(){return this.plot&&this.plot.next<BEATS.length&&this.fraction>=BEATS[this.plot.next].at;}
+ plotDue(){return this.plot&&this.plot.next<BEATS.length&&this.fraction>=(this.plot.schedule?.[this.plot.next]??BEATS[this.plot.next].at);}
  startPlot(){
   if(!this.plotDue()||this.activeSpeech||this.meeting?.plotId||this.status!=="living"||this.tick<(this.plot.routeRetryAt||0))return;
-  const beat=BEATS[this.plot.next],sequence=storyScene(this,beat);
+  const beat=BEATS[this.plot.next];if(beat.id==="final")this.settleSuccession();if(this.status!=="living")return;const sequence=storyScene(this,beat);
   if(!sequence){(this.plot.skipped??=[]).push(beat.id);this.plot.next++;return;}
   if(this.meeting)this.endMeeting("The court attends to "+beat.title.toLowerCase()+".");
   const group=sequence.ids.map(id=>this.residents[id]).filter(a=>a?.alive&&a.present);
@@ -534,22 +565,29 @@ export class World {
   if(this.meeting!==m)return;
   const effect=m.after;m.after=null;
   if(effect?.kind==="duel")this.resolveDuel(effect.pair);
-  if(effect?.kind==="feud"){
-   for(const a of this.living)if(BROTHERS.includes(a.id)&&a.id!==this.king)a.jealousy=pct(Math.max(55,a.jealousy));
-   this.record("tension","The brothers call the marriage law unfair. Their rivalry threatens the kingdom.");
+  if(effect?.kind==="outlook"){
+   this.plot.resolution=!this.residents.witch.alive&&this.plot.resolution?this.plot.resolution:effect.direction;
+   if(this.plot.resolution==="war"){this.record("tension","The council fails to settle the rival claims. Conflict is possible.");}
+   else{for(const a of this.living)a.jealousy=pct(a.jealousy-12);this.plot.peaceActs++;this.record("peace","The council chooses restraint. A peaceful succession is possible.");}
   }
-  if(effect?.kind==="coronation"&&this.plot.chosen)this.record("chapter","A marriage has decided the crown. The rejected brothers are divided.");
+  if(effect?.kind==="parley"){
+   const [a,b]=effect.pair;if(this.residents[a]?.alive&&this.residents[b]?.alive){this.relationship(this.residents[a],{action:"reconcile",target:b});}
+   if(effect.callVote){this.startElection("The council calls a vote instead of fighting.");}
+   if(this.plot.resolution==="war"&&tensionLevel(this)<28&&draw(this,"truce")<.65){this.plot.resolution="peace";this.record("peace","The remaining claimants agree to end their feud.");}
+  }
+  if(effect?.kind==="coronation"&&this.plot.chosen)this.record("chapter","The marriage changes the crown. The brothers decide how to respond.");
+  if(effect){(this.plot.outcomes??=[]).push({beat:m.plotId,type:effect.kind,result:effect.direction||this.plot.resolution||null});this.plot.outcomes=this.plot.outcomes.slice(-20);}
   this.plot.completed.push(m.plotId);this.plot.next=Math.min(BEATS.length,this.plot.next+1);
   this.endMeeting("The "+m.topic.toLowerCase()+" scene concludes.");
  }
  resolveDuel(pair){
   if(!pair||pair.length!==2||pair.some(id=>!this.residents[id]?.alive||!this.residents[id].present))return false;
-  const {winner,loser}=duelResult(this,pair);this.plot.duels++;
+  const {winner,loser}=duelResult(this,pair);this.plot.duels++;this.plot.violence=(this.plot.violence||0)+1;const wasKing=this.king===loser;
   this.record("conflict",BY_ID[pair[0]].short+" and "+BY_ID[pair[1]].short+" clash over the crown. "+BY_ID[winner].short+" wins the confrontation.",winner);
-  const victor=this.residents[winner],defeated=this.residents[loser];victor.health=pct(victor.health-18);victor.energy=pct(victor.energy-12);
+  const victor=this.residents[winner],defeated=this.residents[loser];victor.health=pct(victor.health-8-Math.floor(draw(this,"duel-injury")*13));victor.energy=pct(victor.energy-8-Math.floor(draw(this,"duel fatigue")*8));
   this.world.morale=pct(this.world.morale-12);this.world.stability=pct(this.world.stability-5);
   this.death(defeated);if(victor.health<=0)this.death(victor);
-  if(this.status==="living"&&this.election)this.finishElection();
+  if(this.status==="living"&&wasKing&&victor.alive){this.king=winner;this.roles.crown=winner;this.election=null;this.record("coronation",BY_ID[winner].short+" claims the vacant crown after the confrontation.",winner);}else if(this.status==="living"&&this.election)this.finishElection();
   return true;
  }
  playPlot(){
@@ -722,7 +760,7 @@ export const demoBrain={async decide(p,o){
  }
  if(s.hunger>48&&w.food>0)return {action:"eat"};if(s.energy<38)return {action:"sleep"};
  const vacancy=Object.keys(w.roles).find(r=>r!=="crown"&&r!=="healer"&&!w.roles[r]);if(vacancy)return {action:"claim",target:vacancy};
- if(o.election&&!o.election.votes[p.id]&&p.id!=="witch")return {action:"vote",target:people.find(x=>x.id==="giri")?.id||p.id};
+ if(o.election&&!o.election.votes[p.id]&&p.id!=="witch")return {action:"vote",target:o.election.eligible.filter(id=>!o.election.votes[p.id]).sort((a,b)=>(s.trust?.[b]||50)-(s.trust?.[a]||50))[0]||p.id};
  if(w.food<15&&w.produce>0)return {action:"cook"};
  if(w.produce<12)return {action:"harvest"};
  if(w.damage||!w.power)return {action:"repair"};if(!w.secure)return {action:"secure"};

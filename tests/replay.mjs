@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {World} from '../public/environment.js?v=10.7';
-import {ReplayTimeline,selectReplayHighlights,replayWorld,verifyHighlights,eventDuration} from '../public/chronicle.js?v=10.7';
-import {indexHistory} from '../public/story.js?v=10.7';
+import {World} from '../public/environment.js?v=10.8';
+import {ReplayTimeline,selectReplayHighlights,replayWorld,verifyHighlights,eventDuration} from '../public/chronicle.js?v=10.8';
+import {indexHistory} from '../public/story.js?v=10.8';
 const world=new World({durationMinutes:10});
 world.record("meeting","The brothers chat about ordinary things.");
 world.record("work","Read a book.");
