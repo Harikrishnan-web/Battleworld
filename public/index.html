@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#151c19"><title>BATTLEWORLD — The Last Kingdom</title><link rel="stylesheet" href="style.css?v=10"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#151c19"><title>BATTLEWORLD — The Last Kingdom</title><link rel="stylesheet" href="style.css?v=10.2"></head>
 <body>
 <header class="topbar">
  <a class="brand" href="./" aria-label="Battleworld home"><span class="emblem" aria-hidden="true">♜</span><span><strong>BATTLEWORLD</strong><small>The Last Kingdom</small></span></a>
@@ -17,7 +17,7 @@
   <div id="emptyWorld" class="empty-world" hidden><span aria-hidden="true">♜</span><h1>No kingdom selected</h1><p>Choose a kingdom to watch. New simulations can be created through God Control.</p><button id="emptyCreate" hidden class="btn gold">Create simulation</button></div>
   <div id="worldView" hidden>
    <div class="world-heading">
-    <div class="world-title"><div class="world-meta"><span id="status" class="status"><i></i>Paused</span><span class="subtle-dot"></span><span id="modeName">The last kingdom</span></div><h1 id="worldName">The last kingdom</h1><div class="world-sub"><span id="era">Day 1 of 7</span><span aria-hidden="true">·</span><span id="brainLabel">Rules demo</span></div></div>
+    <div class="world-title"><div class="world-meta"><span id="status" class="status"><i></i>Paused</span><span class="subtle-dot"></span><span id="modeName">The last kingdom</span></div><h1 id="worldName">The last kingdom</h1><div class="world-sub"><span id="era">10m remaining</span><span aria-hidden="true">·</span><span id="brainLabel">Rules demo</span></div></div>
     <div class="world-actions"><button id="run" hidden class="btn gold"><span aria-hidden="true">▶</span> <span id="runLabel">Run</span></button><button id="pause" hidden class="btn secondary"><span aria-hidden="true">Ⅱ</span> Pause &amp; save</button><button id="video" hidden class="btn secondary" title="Download key events as a highlight video"><span aria-hidden="true">↓</span> Highlights</button></div>
    </div>
    <section class="era-panel" aria-label="Simulation progress">
@@ -61,14 +61,14 @@
  <form id="loginForm" hidden><p class="muted">Sign in with your Firebase administrator account.</p><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit" class="btn gold full">Sign in</button></form>
  <div id="controls" hidden>
   <div class="admin-summary"><div><span class="eyebrow">Selected kingdom</span><strong id="adminWorld">No kingdom selected</strong><p id="runnerState"></p></div><button id="logout" hidden class="btn secondary">Sign out</button></div>
-  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Run</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI calls per simulated day (0 = uncapped)<input id="budgetEdit" type="number" min="0" max="10000" step="1" value="0"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
+  <div class="modal-section"><h3>Simulation controls</h3><div class="pair"><button id="adminRun" class="btn gold">▶ Run</button><button id="adminPause" class="btn secondary">Ⅱ Pause &amp; save</button></div><div class="inline-field"><label>AI calls per simulated day<input id="budgetEdit" type="text" value="Unlimited" placeholder="Unlimited or number" maxlength="16"></label><button id="budgetApply" class="btn secondary">Update</button></div></div>
   <div class="modal-section"><h3>Influence the world</h3><p class="muted">Introduce a circumstance while the simulation is running.</p><div class="inline-field"><label>Event<select id="eventType"></select></label><button id="eventSend" class="btn gold">Send event</button></div><label>Custom circumstance<input id="eventText" maxlength="180" placeholder="A strange signal reaches the castle…"></label><button id="customSend" class="btn secondary full">Introduce circumstance</button></div>
   <div id="projectLimitSection" class="modal-section" hidden>
    <h3>Project AI limit</h3>
-   <div class="inline-field"><label>AI calls per real UTC day<input id="projectBudget" type="number" min="0" max="10000" step="1" value="0"></label><button id="projectBudgetApply" class="btn secondary">Update</button></div>
+   <div class="inline-field"><label>AI calls per real UTC day<input id="projectBudget" type="text" value="Unlimited" placeholder="Unlimited or number" maxlength="16"></label><button id="projectBudgetApply" class="btn secondary">Update</button></div>
    <p id="projectUsage" class="hint" role="status"></p>
-   <button id="unlimitedAI" class="btn secondary full">Remove app AI caps</button>
-   <p class="hint">Choose 0 to remove the app's daily cap. Google provider quotas still apply; unlimited mode may use the free allowance faster.</p>
+   <button id="unlimitedAI" class="btn secondary full">Set Unlimited AI calls</button>
+   <p class="hint">Enter Unlimited to remove the app’s daily cap. Google provider quotas still apply; unlimited mode may use the free allowance faster.</p>
   </div>
   <div class="modal-section"><button id="testAI" class="btn secondary full">Test AI Connection</button></div><div class="modal-section"><button id="adminCreate" class="btn gold full">＋ Create another simulation</button></div>
   <section id="resetSection" class="modal-section reset-section" hidden>
@@ -93,11 +93,11 @@
  <form id="createForm">
   <label>Kingdom name<input id="name" required maxlength="60" placeholder="Name your kingdom" value="The last kingdom"></label>
   <label>Story mode<select id="mode"></select></label><p class="hint" id="modeDescription"></p>
-  <div class="pair"><label>Duration (days)<input id="days" type="number" min="1" max="365" value="7" required></label><label>Real time per simulated day<select id="pace"><option value="10">10 minutes</option><option value="60">1 hour</option><option value="1440">24 hours</option></select></label></div>
-  <div class="duration-estimate"><span>Estimated active runtime</span><strong id="runtimeEstimate">1h 10m</strong></div>
-  <label>Witch arrives on day (0 = never)<input id="arrival" type="number" min="0" max="7" value="1" required></label>
-  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Firebase AI Logic</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day (0 = uncapped)<input id="budget" type="number" min="0" max="10000" step="1" value="0" required></label></div>
-  <p class="hint" id="engineHint">Firebase AI Logic makes decisions for each resident. Gemini creates plans and the rules engine executes them while subsequent decisions are prepared. Zero removes app caps. Google quotas still apply. Keep an authenticated administrator browser open.</p>
+  <div class="pair"><label>Simulation duration<input id="duration" type="number" min="0.01" step="any" value="10" required></label><label>Time unit<select id="durationUnit"><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option></select></label></div>
+  <div class="duration-estimate"><span>Estimated active runtime</span><strong id="runtimeEstimate">10m</strong></div>
+  <p class="hint">Nyra arrives automatically. All chapters are paced to your selected duration.</p>
+  <div class="pair"><label>Decision engine<select id="brain"><option value="ai">Firebase AI Logic</option><option value="demo">Rules demo</option></select></label><label>AI calls per simulated day<input id="budget" type="text" value="Unlimited" placeholder="Unlimited or number" maxlength="16" required></label></div>
+  <p class="hint" id="engineHint">Firebase AI Logic makes decisions for each resident. Gemini creates plans and the rules engine executes them while subsequent decisions are prepared. Unlimited removes Battleworld caps. Google quotas still apply. Keep an authenticated administrator browser open.</p>
   <p class="hint">Each kingdom has its own archive. One kingdom runs at a time; all devices view the saved state. Keep the administrator browser open.</p>
   <button id="createSubmit" type="submit" class="btn gold full">Create simulation</button>
  </form>
@@ -109,6 +109,6 @@
  <div class="progress export-progress"><div id="exportProgress"></div></div><p id="exportDetail" class="hint"></p>
  <div class="pair"><button id="cancelExport" class="btn secondary">Cancel export</button><button id="exportDone" class="btn gold" hidden>Done</button></div>
 </dialog>
-<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v10</span></footer>
-<script type="module" src="boot.js?v=10"></script>
+<footer class="footer"><span>BATTLEWORLD</span><span id="footerMode">Kingdom simulation</span><span>Spark edition · v10.2</span></footer>
+<script type="module" src="boot.js?v=10.2"></script>
 </body></html>

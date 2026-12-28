@@ -33,12 +33,14 @@ export function advanceLife(w,pace){
 export function chapter(w){
  const s=w.world||{},a=present(w),alive=a.filter(x=>x.alive);
  if(w.status==="fallen")return {id:"fall",title:"The fall of the kingdom",text:"The last kingdom has fallen. Its chronicle remains."};
- if(w.status==="completed")return {id:"end",title:"The final chapter",text:alive.length+" of "+a.length+" residents survived the allotted era."};
+ if(w.status==="completed")return {id:"end",title:"The final king",text:alive.length+" of "+a.length+" residents survived the allotted era."};
  if(lifeValue(w)<25)return {id:"brink",title:"On the brink",text:"The kingdom is losing its ability to sustain its residents."};
  if(alive.some(x=>x.jealousy>=30))return {id:"rivalry",title:"A divided family",text:"Jealousy threatens the brothers' unity. Their choices will shape the outcome."};
+ if(w.arcStage>=4)return {id:"reckoning",title:"The final reckoning",text:"The marriage law, survival and the struggle for the crown must be resolved before the deadline."};
  if(w.election)return {id:"succession",title:"The contested crown",text:"The residents must decide who should rule."};
  if(s.food<5||!s.power||s.damage>=3||(s.weather==="storm"&&!s.secure))return {id:"survival",title:"A kingdom under pressure",text:"Survival depends on food, repairs and cooperation."};
- if(s.partner)return {id:"partnership",title:"A new alliance",text:"A chosen partnership changes the family. Rivalry or reconciliation remains possible."};
+ if(s.partner)return {id:"partnership",title:"The royal marriage",text:"Nyra’s chosen spouse wears the crown. Rivalry or reconciliation remains possible."};
+ if(w.arcStage>=3)return {id:"struggle",title:"The struggle for power",text:"The brothers face competing ambitions and must keep the kingdom alive."};
  if(w.proposals?.length)return {id:"courtship",title:"The hearts of the kingdom",text:"Affection and competing ambitions are developing."};
  if(w.residents?.witch?.present)return {id:"stranger",title:"The stranger in the castle",text:"Nyra's decisions may reshape the brothers' future."};
  if(w.day>1)return {id:"rebuilding",title:"Rebuilding the kingdom",text:"The brothers' choices determine whether their home can endure."};

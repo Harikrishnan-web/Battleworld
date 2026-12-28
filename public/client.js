@@ -1,13 +1,15 @@
 // Existing firebase.js is the sole source of public Firebase identifiers.
 // This module intentionally has no direct Gemini key or external runner URL.
 import {CONFIG} from './firebase.js';
-import {World,PEOPLE} from './environment.js?v=10';
-import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10';
+import {World,PEOPLE} from './environment.js?v=10.2';
+import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10.2';
 const SDK='https://www.gstatic.com/firebasejs/13.5.1/';
 const LEASE=120000, DEFAULT_DAILY=0, RESERVED='battleworld-internal-control-v9';
 const epoch=c=>Number(c?.epoch)||0;
-export const maxBudget=n=>Math.max(0,Math.min(10000,Number.isFinite(Number(n))?Math.round(Number(n)):0));
-export const projectLimit=c=>Number.isInteger(c?.dailyLimit)&&c.dailyLimit>=0&&c.dailyLimit<=10000?c.dailyLimit:DEFAULT_DAILY;
+export const maxBudget=n=>Number.isSafeInteger(Number(n))&&Number(n)>=0?Number(n):0;
+export const projectLimit=c=>Number.isSafeInteger(c?.dailyLimit)&&c.dailyLimit>=0?c.dailyLimit:DEFAULT_DAILY;
+export const formatBudget=n=>maxBudget(n)===0?"Unlimited":String(maxBudget(n));
+export const parseBudget=n=>{const raw=String(n).trim();if(/^unlimited$/i.test(raw)||raw==="0")return 0;if(!/^[1-9]\d*$/.test(raw)||!Number.isSafeInteger(Number(raw)))throw Error("Enter Unlimited or a positive whole number.");return Number(raw);};
 export const projectCount=(c,now=Date.now())=>c?.aiDay===new Date(now).toISOString().slice(0,10)?Math.max(0,Number(c.aiCount)||0):0;
 export const hasDailyRoom=(c,now=Date.now())=>projectLimit(c)===0||projectCount(c,now)<projectLimit(c);
 export const isDailyWait=r=>r?.kind==='quota'&&(r.reason==='project-daily'||/^Battleworld daily safety limit reached/i.test(r.message||''));
@@ -25,7 +27,7 @@ export function runnerMeta(w,override=null,now=Date.now()){
  if(w.status!=='living')return {state:w.status,message:'Kingdom ended.',until:0,leaseExpires:0};
  if(w.recovery){const aiState=w.recovery.kind==='configuration'?'blocked':w.recovery.kind;return {state:'running',aiState,message:'Castle running. AI: '+w.recovery.message,until:w.recovery.until||0,leaseExpires:now+LEASE};}
  if(w.settings.brain==='ai'&&w.settings.budget>0&&w.calls.count>=w.settings.budget)return {state:'running',aiState:'quota',message:'Simulated-day AI budget used. Routine tasks and the clock continue; new AI decisions return next simulated day.',until:0,leaseExpires:now+LEASE};
- return {state:'running',aiState:w.pending?'thinking':'ready',message:w.settings.brain==='demo'?'Rules demo running (no external AI).':w.pending?'Castle running · '+(PEOPLE.find(p=>p.id===w.pendingActor)?.short||'Resident')+' is thinking in the background.':'Castle running · Firebase AI Logic and resident routines.',until:0,leaseExpires:now+LEASE};
+ return {state:'running',aiState:w.pending||w.scenePending?'thinking':'ready',message:w.settings.brain==='demo'?'Rules demo running (no external AI).':w.scenePending?'Castle running · preparing conversation in the background.':w.pending?'Castle running · '+(PEOPLE.find(p=>p.id===w.pendingActor)?.short||'Resident')+' is thinking in the background.':'Castle running · Firebase AI Logic and resident routines.',until:0,leaseExpires:now+LEASE};
 }
 export async function connect(){
  let timer;const imports=Promise.all(['app','auth','firestore','app-check','ai'].map(name=>import(SDK+'firebase-'+name+'.js')));
@@ -119,7 +121,7 @@ export class Store{
   const result=await brain.decide(PEOPLE[0],{purpose:'decision',self:{id:PEOPLE[0].id,hunger:15,energy:90},world:{food:20},people:[]});return 'Firebase AI Logic connected. Valid action: '+result.action;
  }
  async setProjectLimit(value){
-  this.assertAdmin();if(!Number.isInteger(value)||value<0||value>10000)throw Error('Choose a whole number from 0 to 10,000. Zero uses provider quotas only.');
+  this.assertAdmin();if(!Number.isSafeInteger(value)||value<0)throw Error('Enter Unlimited or a positive whole number.');
   const d=this.db;await d.runTransaction(this.firestore,async tx=>{await tx.get(this.controlRef());tx.set(this.controlRef(),{dailyLimit:value},{merge:true});});return value;
  }
  // Only clear an abandoned lock automatically when the SERVER confirms no saved roots.
