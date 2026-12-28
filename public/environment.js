@@ -1,6 +1,8 @@
-import {BEATS,newPlot,storyScene,chooseSpouse,livingBrothers,rivalPair,duelResult,localDialogue} from "./plot.js?v=10.5";
-import {lifeTarget,lifeValue,lifeBand,LIFE_LABELS,lifeReasons,advanceLife,chapter,rememberHighlight} from "./story.js?v=10.5";
-import {classify,recoveryFor,PLAN_ACTIONS,validate} from "./decision.js?v=10.5";
+import {initializeDuties,renewDuty,advanceDuties,dutyRows,dutyLimit,urgentDuty} from "./duties.js?v=10.7";
+import {isRepeat,rememberLine,rememberTopic,topicsFor,freshLine} from "./dialogue.js?v=10.7";
+import {BEATS,newPlot,storyScene,chooseSpouse,livingBrothers,rivalPair,duelResult,localDialogue,advantageScore} from "./plot.js?v=10.7";
+import {lifeTarget,lifeValue,lifeBand,LIFE_LABELS,lifeReasons,advanceLife,chapter,rememberHighlight} from "./story.js?v=10.7";
+import {classify,recoveryFor,PLAN_ACTIONS,validate} from "./decision.js?v=10.7";
 import hari from "./agents/harikrishnan.js";
 import jeeva from "./agents/jeeva.js";
 import akshay from "./agents/akshay.js";
@@ -108,7 +110,7 @@ export class World {
   this.arcStage=0;this.plot=newPlot();this.coverage={};this.highlights=[];this.highlightCoverageFrom=1;this.roles={crown:"hari",farmer:"jeeva",engineer:"akshay",entertainer:"sugu",steward:"giri",healer:null};
   this.residents={};this.meeting=null;this.election=null;this.activeSpeech=null;this.lastSpeech=null;this.proposals=[];this.lastEvent="Five brothers inherit the ruins of their kingdom.";this.nextBrain=0;this.nextRegular=0;this.nextSocial=0;this.socialCursor=0;this.queuedReply=null;this.scenePending=false;this.sceneRetryAt=0;this.cursor=0;this.urgent=[];this.pending=false;this.pendingActor=null;this.error="";this.brain=null;
   for(const p of PEOPLE){const r=ROOM[p.start],pos=nearest(r,p.id,{x:r.x+r.w/2,y:r.y+r.h/2});this.residents[p.id]={id:p.id,...pos,prevX:pos.x,prevY:pos.y,direction:"down",home:p.home,present:p.id!=="witch",alive:true,health:100,energy:85,hunger:19,mood:75,jealousy:0,trust:Object.fromEntries(PEOPLE.filter(q=>q.id!==p.id).map(q=>[q.id,60])),memory:[],task:null,path:[],pose:"idle",bubble:null,reactionUntil:0,next:0,plan:[],goal:"",planExpires:0,spokenCount:0,lastSpokeTick:-1};}
-  this.world.life=lifeTarget(this);this.world.lifeDelta=0;this.lifeBand=lifeBand(this.world.life);this.story=chapter(this);
+  initializeDuties(this);this.dialogueRecent=[];this.dialogueHashes=[];this.topicHistory=[];this.world.life=lifeTarget(this);this.world.lifeDelta=0;this.lifeBand=lifeBand(this.world.life);this.story=chapter(this);
   this.record("founding","The five brothers are the last heirs of a ruined kingdom. Hari wears the crown.");
  }
  get living(){return Object.values(this.residents).filter(a=>a.alive&&a.present)}
@@ -116,10 +118,10 @@ export class World {
  get fraction(){return Math.min(1,this.activeMs/this.duration)}
  publicSnapshot(){
   const residents=Object.fromEntries(Object.entries(this.residents).map(([id,a])=>{const {memory,trust,path,next,plan,...visible}=a;return [id,{...visible,queuedSteps:plan?.length||0}]}));
-  return copy({settings:this.settings,tick:this.tick,activeMs:this.activeMs,day:this.day,status:this.status,king:this.king,world:this.world,roles:this.roles,coverage:this.coverage,arcStage:this.arcStage,plot:{chosen:this.plot.chosen,duels:this.plot.duels,completed:this.plot.completed.slice(),skipped:(this.plot.skipped||[]).slice(),next:this.plot.next},story:chapter(this),highlightCount:this.highlights?.length||0,residents,meeting:this.meeting?{topic:this.meeting.topic,host:this.meeting.host,room:this.meeting.room,phase:this.meeting.phase,bufferedLines:this.meeting.buffer?.length||0,participants:this.meeting.joined.slice(),storyScene:!!this.meeting.plotId,plotId:this.meeting.plotId||null,clash:this.meeting.clash||null}:null,election:this.election,activeSpeech:this.activeSpeech,lastSpeech:this.lastSpeech,speechClock:this.speechClock,recent:this.recent.slice(-24).map(({frame,...e})=>e),lastEvent:this.lastEvent,seq:this.seq,calls:this.calls,clockOffset:0});
+  return copy({settings:this.settings,tick:this.tick,activeMs:this.activeMs,day:this.day,status:this.status,king:this.king,world:this.world,duties:this.duties,dialogueStats:this.dialogueStats||{ai:0,rules:0,story:0},lastAIResponseAt:this.lastAIResponseAt??null,roles:this.roles,coverage:this.coverage,arcStage:this.arcStage,plot:{chosen:this.plot.chosen,duels:this.plot.duels,completed:this.plot.completed.slice(),skipped:(this.plot.skipped||[]).slice(),next:this.plot.next},story:chapter(this),highlightCount:this.highlights?.length||0,residents,meeting:this.meeting?{topic:this.meeting.topic,host:this.meeting.host,room:this.meeting.room,phase:this.meeting.phase,bufferedLines:this.meeting.buffer?.length||0,participants:this.meeting.joined.slice(),storyScene:!!this.meeting.plotId,plotId:this.meeting.plotId||null,clash:this.meeting.clash||null}:null,election:this.election,activeSpeech:this.activeSpeech,lastSpeech:this.lastSpeech,speechClock:this.speechClock,recent:this.recent.slice(-24).map(({frame,...e})=>e),lastEvent:this.lastEvent,seq:this.seq,calls:this.calls,clockOffset:0});
  }
  snapshot(){const {brain,pending,pendingActor,scenePending,sceneRetryAt,error,outbox,...state}=this;return copy(state)}
- static restore(state){const w=new World(state.settings);Object.assign(w,copy(state));w.settings=settings(state.settings);w.arcStage=Number.isInteger(state.arcStage)?state.arcStage:0;if(!state.plot){w.plot=newPlot();if(w.world?.partner)w.plot.chosen=w.world.partner;if(w.activeMs>0&&w.status==="living"){w.plot.next=w.world?.partner?BEATS.findIndex(b=>b.id==="feud"):0;}}if(!Array.isArray(state.highlights)||state.highlightCoverageFrom!==1){w.highlights=Array.isArray(state.highlights)?state.highlights:[];w.highlightCoverageFrom=state.highlightCoverageFrom||((Number(state.seq)||0)+1);}w.coverage=state.coverage||{};w.world.life=lifeValue(w);w.world.lifeDelta=Number(w.world.lifeDelta)||0;w.lifeBand=lifeBand(w.world.life);w.story=chapter(w);w.outbox=[];w.pending=false;w.pendingActor=null;w.scenePending=false;w.sceneRetryAt=0;w.brain=null;w.error="";for(const key of ["recovery","sceneRecovery","decisionRecovery"]){if(w[key]&&w[key].kind!=="lease"&&!w[key].until)w[key].until=Date.now();}for(const a of Object.values(w.residents)){a.plan=Array.isArray(a.plan)?a.plan.filter(s=>s&&PLAN_ACTIONS.includes(s.action)).slice(0,4):[];a.goal=clean(a.goal,100);a.planExpires=Number(a.planExpires)||0;const spoken=(w.recent||[]).filter(e=>e.type==="speech"&&e.actor===a.id);a.spokenCount=Number.isFinite(a.spokenCount)?a.spokenCount:spoken.length;a.lastSpokeTick=Number.isFinite(a.lastSpokeTick)?a.lastSpokeTick:spoken.at(-1)?.tick??-1;}if(w.meeting){w.meeting.buffer=Array.isArray(w.meeting.buffer)?w.meeting.buffer.slice(0,20):[];w.meeting.sceneVersion=Number(w.meeting.sceneVersion)||0;w.meeting.batchCount=Number(w.meeting.batchCount)||0;}if(w.status==="living"&&w.world.partner&&w.residents[w.world.partner]?.alive){w.king=w.world.partner;w.roles.crown=w.world.partner;w.election=null;}if(w.settings.budget===0)w.nextRegular=Math.min(w.nextRegular||0,w.tick+1);if(w.meeting&&!w.meeting.id)w.meeting.id="legacy-"+w.seq;if(w.queuedReply?.meetingId!==w.meeting?.id)w.queuedReply=null;return w}
+ static restore(state){const w=new World(state.settings);Object.assign(w,copy(state));w.settings=settings(state.settings);w.arcStage=Number.isInteger(state.arcStage)?state.arcStage:0;if(!state.plot){w.plot=newPlot();if(w.world?.partner)w.plot.chosen=w.world.partner;if(w.activeMs>0&&w.status==="living"){w.plot.next=w.world?.partner?BEATS.findIndex(b=>b.id==="feud"):0;}}if(!Array.isArray(state.highlights)||state.highlightCoverageFrom!==1){w.highlights=Array.isArray(state.highlights)?state.highlights:[];w.highlightCoverageFrom=state.highlightCoverageFrom||((Number(state.seq)||0)+1);}w.coverage=state.coverage||{};if(!state.duties)initializeDuties(w);w.dialogueRecent=Array.isArray(state.dialogueRecent)?state.dialogueRecent.slice(-36):[];w.dialogueHashes=Array.isArray(state.dialogueHashes)?state.dialogueHashes.slice(-256):[];w.topicHistory=Array.isArray(state.topicHistory)?state.topicHistory.slice(-10):[];if(!state.dialogueHashes)for(const e of state.recent||[])if(e.dialogue?.text&&e.actor)rememberLine(w,e.actor,e.dialogue.text);w.world.life=lifeValue(w);w.world.lifeDelta=Number(w.world.lifeDelta)||0;w.lifeBand=lifeBand(w.world.life);w.story=chapter(w);w.outbox=[];w.pending=false;w.pendingActor=null;w.scenePending=false;w.sceneRetryAt=0;w.brain=null;w.error="";for(const key of ["recovery","sceneRecovery","decisionRecovery"]){if(w[key]&&w[key].kind!=="lease"&&!w[key].until)w[key].until=Date.now();}for(const a of Object.values(w.residents)){a.advantageXP=Number(a.advantageXP)||0;a.plan=Array.isArray(a.plan)?a.plan.filter(s=>s&&PLAN_ACTIONS.includes(s.action)).slice(0,4):[];a.goal=clean(a.goal,100);a.planExpires=Number(a.planExpires)||0;const spoken=(w.recent||[]).filter(e=>e.type==="speech"&&e.actor===a.id);a.spokenCount=Number.isFinite(a.spokenCount)?a.spokenCount:spoken.length;a.lastSpokeTick=Number.isFinite(a.lastSpokeTick)?a.lastSpokeTick:spoken.at(-1)?.tick??-1;}if(w.meeting){w.meeting.buffer=Array.isArray(w.meeting.buffer)?w.meeting.buffer.slice(0,20):[];w.meeting.sceneVersion=Number(w.meeting.sceneVersion)||0;w.meeting.batchCount=Number(w.meeting.batchCount)||0;w.meeting.rewriteRequested=false;}if(w.status==="living"&&w.world.partner&&w.residents[w.world.partner]?.alive){w.king=w.world.partner;w.roles.crown=w.world.partner;w.election=null;}if(w.settings.budget===0)w.nextRegular=Math.min(w.nextRegular||0,w.tick+1);if(w.meeting&&!w.meeting.id)w.meeting.id="legacy-"+w.seq;if(w.queuedReply?.meetingId!==w.meeting?.id)w.queuedReply=null;return w}
  archiveFrame(){
   const residents={};
   for(const [id,a] of Object.entries(this.residents)){
@@ -141,8 +143,8 @@ export class World {
   const path=pathfind(a,target,this.access(a));if(!path)return false;a.path=path;return true;
  }
  busy(a){return Boolean(a.task||a.path.length||this.meeting?.joined.includes(a.id))}
- aiAvailable(a){return a.alive&&a.present&&!this.meeting?.joined.includes(a.id)&&!this.meeting?.invited.some(id=>id===a.id&&!this.meeting.replies[id])&&(!this.busy(a)||a.task?.source==="routine");}
- socialAvailable(a){return a.alive&&a.present&&!this.meeting?.joined.includes(a.id)&&(!this.busy(a)||["routine","ai-plan"].includes(a.task?.source)&&!["eat","sleep","heal"].includes(a.task.action));}
+ aiAvailable(a){return a.alive&&a.present&&!this.meeting?.joined.includes(a.id)&&!this.meeting?.invited.some(id=>id===a.id&&!this.meeting.replies[id])&&(!this.busy(a)||a.task?.source==="routine"&&!a.task.essential);}
+ socialAvailable(a){return a.alive&&a.present&&!a.task?.essential&&!this.meeting?.joined.includes(a.id)&&(!this.busy(a)||["routine","ai-plan"].includes(a.task?.source)&&!["eat","sleep","heal"].includes(a.task.action));}
  nearby(a,b){return a.id!==b.id&&this.socialAvailable(b)&&PUBLIC.includes(roomAt(a.x,a.y))&&roomAt(a.x,a.y)===roomAt(b.x,b.y)&&dist(a,b)<=10;}
  interruptWork(a){
   if(a.task?.source==="ai-plan"&&PLAN_ACTIONS.includes(a.task.action)){a.plan=[{action:a.task.action,target:a.task.target||"",room:""},...(a.plan||[])].slice(0,4);a.planExpires=Math.max(a.planExpires||0,this.tick+120);}
@@ -160,13 +162,14 @@ export class World {
   // Preserve the AI's intent by making a rendezvous, not teleporting or fabricating dialogue.
   if(!this.nearby(a,b))return this.scheduleInvite(a,{...d,targets:b.id,room:d.room||roomAt(a.x,a.y)||"hall"});
   this.interruptWork(a);this.interruptWork(b);
-  this.meeting={id:"chat-"+(this.seq+1),host:a.id,room:roomAt(a.x,a.y),topic:clean(d.topic,100)||"A passing conversation",invited:[],replies:{},joined:[a.id,b.id],seats:{},phase:"talking",deadline:this.tick+260,turn:b.id,turns:[],done:[],talkIdleSince:this.tick};
+  let topic=clean(d.topic,100);if(!topic||(this.topicHistory||[]).includes(topic))topic=topicsFor(this,[a.id,b.id]);rememberTopic(this,topic);
+  this.meeting={id:"chat-"+(this.seq+1),host:a.id,room:roomAt(a.x,a.y),topic,invited:[],replies:{},joined:[a.id,b.id],seats:{},phase:"talking",deadline:this.tick+260,turn:b.id,turns:[],done:[],talkIdleSince:this.tick};
   this.record("meeting",BY_ID[a.id].short+" starts a conversation with "+BY_ID[b.id].short+".",a.id);
   this.speak(a,d.say,b.id);this.meeting.turns.push({actor:a.id,text:clean(d.say,260)});return true;
  }
  executePlans(){
   for(const a of this.living){
-   if(!a.plan?.length||this.busy(a)||a.next>this.tick||a.id===this.pendingActor)continue;
+   if(!a.plan?.length||this.busy(a)||a.next>this.tick||a.id===this.pendingActor||urgentDuty(this,a.id)?.overdue)continue;
    if(a.planExpires&&this.tick>=a.planExpires){a.plan=[];a.goal="";continue;}
    const step=a.plan.shift();if(!PLAN_ACTIONS.includes(step.action))continue;
    const path=a.path.slice(),task=a.task;
@@ -181,7 +184,7 @@ export class World {
   if((room||action==="sleep")&&!this.route(a,room||a.home))return false;
   if(action==="eat"&&this.world.food<1)return false;
   if(action==="cook"&&this.world.produce<1)return false;
-  a.task={action,left,pose,target:clean(target,30)};return true;
+  const efficient=a.id==="akshay"&&["repair","read"].includes(action)?Math.max(4,left-4):left;a.task={action,left:efficient,pose,target:clean(target,30)};return true;
  }
  complete(a,t){
   const w=this.world;const before=w.stability;let note="";
@@ -189,16 +192,16 @@ export class World {
    case "eat":if(w.food>=1){w.food--;a.hunger=pct(a.hunger-67);a.health=pct(a.health+4)}break;
    case "sleep":a.energy=pct(a.energy+58);a.health=pct(a.health+5);break;
    case "harvest":w.produce=Math.min(100,w.produce+(this.effectiveRole("farmer")===a.id?8:5));note="harvested crops";break;
-   case "cook":{const n=Math.min(w.produce,6);w.produce-=n;w.food=Math.min(120,w.food+n*2);if(n)note="prepared "+n*2+" meals";break}
-   case "repair":if(w.damage||!w.power){w.damage=Math.max(0,w.damage-2);if(!w.damage)w.power=true;w.stability=pct(w.stability+5);note="repaired castle equipment"}else{w.stability=pct(w.stability+1)}break;
-   case "secure":if(!w.secure){w.secure=true;w.stability=pct(w.stability+5);note="secured the castle against the weather"}break;
-   case "music":w.morale=pct(w.morale+9);for(const b of this.living)b.mood=pct(b.mood+6);note="raised morale with a performance";break;
-   case "exercise":a.health=pct(a.health+4);a.energy=pct(a.energy-7);break;
+   case "cook":{const n=Math.min(w.produce,6);w.produce-=n;const meals=n*2+(a.id==="giri"&&n>=3?2:0);w.food=Math.min(120,w.food+meals);if(n)note="prepared "+meals+" meals";break}
+   case "repair":if(w.damage||!w.power){w.damage=Math.max(0,w.damage-(a.id==="akshay"?3:2));if(!w.damage)w.power=true;w.stability=pct(w.stability+5);note="repaired castle equipment"}else{w.stability=pct(w.stability+1);note="inspected the power and equipment"}break;
+   case "secure":if(!w.secure){w.secure=true;w.stability=pct(w.stability+5);}note="completed a castle security inspection";break;
+   case "music":w.morale=pct(w.morale+(a.id==="sugu"?13:9));for(const b of this.living){b.mood=pct(b.mood+6);if(a.id==="sugu"&&b.id!==a.id)b.trust[a.id]=pct((b.trust[a.id]||50)+2);}note="raised morale with a performance";break;
+   case "exercise":a.health=pct(a.health+(a.id==="jeeva"?6:4));a.energy=pct(a.energy-(a.id==="jeeva"?4:7));break;
    case "read":a.mood=pct(a.mood+4);break;
-   case "experiment":if(Math.random()<.25){w.damage=Math.min(8,w.damage+1);note="an experiment malfunctioned"}else{w.stability=pct(w.stability+4);note="invented an improvement"}break;
+   case "experiment":if(Math.random()<(a.id==="hari"?.18:.3)){w.damage=Math.min(8,w.damage+1);note="an experiment malfunctioned"}else{w.stability=pct(w.stability+4);note="invented an improvement"}break;
    case "heal":{const b=this.residents[t.target]||a;if(b.alive&&b.present&&roomAt(b.x,b.y)===roomAt(a.x,a.y)){b.health=pct(b.health+14);note="helped "+BY_ID[b.id].short+" recover"}else{a.health=pct(a.health+6)}break}
   }
-  if(note){const key=t.action;const previous=a.workLog?.[key]??-Infinity;if(!a.workLog)a.workLog={};if(this.tick-previous>=160||["repair","secure","experiment"].includes(key)){a.workLog[key]=this.tick;this.record("work",BY_ID[a.id].short+" "+note+".",a.id)}}
+  const duty=renewDuty(this,t.action,a.id,t.action!=="cook"||Boolean(note));if(BY_ID[a.id].advantage?.jobs.includes(t.action)&&(t.action!=="experiment"||note==="invented an improvement")&&(t.action!=="cook"||note))a.advantageXP=pct((a.advantageXP||0)+3);if(note){const key=t.action;const previous=a.workLog?.[key]??-Infinity;if(!a.workLog)a.workLog={};if(this.tick-previous>=160||["repair","secure","experiment"].includes(key)){a.workLog[key]=this.tick;this.record("work",BY_ID[a.id].short+" "+note+".",a.id)}}
   a.task=null;a.pose="idle";a.next=this.tick+8;if(t.source==="routine")a.routineAt=this.tick+32;
  }
  event(kind,description=""){
@@ -235,7 +238,7 @@ export class World {
   this.world.stability=pct(this.world.stability-9);this.world.life=pct(lifeValue(this)-8);this.world.lifeDelta=-8;this.invalidateScene();this.record("death",BY_ID[a.id].short+" has perished. The kingdom must carry on without them.",a.id);if(this.status==="living")this.updateCoverage();
  }
  invite(a,d){
-  if(this.meeting)return false;
+  if(this.meeting||a.task?.essential)return false;
   const targets=[...new Set(String(d.targets||d.target||"").split(/[,\s]+/))].filter(id=>id!==a.id&&this.living.some(b=>b.id===id)).slice(0,5);
   const room=PUBLIC.includes(d.room)&&["hall","throne","courtyard","music","library"].includes(d.room)?d.room:"hall";
   if(!targets.length)return false;
@@ -244,7 +247,7 @@ export class World {
   seats.sort((x,y)=>dist(x,{x:r.x+r.w/2,y:r.y+r.h/2})-dist(y,{x:r.x+r.w/2,y:r.y+r.h/2}));
   const chosen=[];for(const s of seats)if(chosen.every(z=>dist(z,s)>=4)){chosen.push(s);if(chosen.length>=targets.length+1)break}
   if(chosen.length<2||!this.route(a,room,chosen[0]))return false;
-  const invitees=targets.slice(0,chosen.length-1);this.meeting={id:"meeting-"+(this.seq+1),host:a.id,room,topic:clean(d.topic||d.say,100)||"The kingdom's future",invited:invitees,replies:{},joined:[a.id],seats:Object.fromEntries([a.id,...invitees].map((id,i)=>[id,chosen[i]])),phase:"inviting",deadline:this.tick+260,turn:a.id,turns:[],done:[],openingLine:clean(d.say,260)};
+  const invitees=targets.slice(0,chosen.length-1);let topic=clean(d.topic||d.say,100);if(!topic||(this.topicHistory||[]).some(t=>t.toLowerCase()===topic.toLowerCase()))topic=topicsFor(this,[a.id,...invitees]);rememberTopic(this,topic);this.meeting={id:"meeting-"+(this.seq+1),host:a.id,room,topic,invited:invitees,replies:{},joined:[a.id],seats:Object.fromEntries([a.id,...invitees].map((id,i)=>[id,chosen[i]])),phase:"inviting",deadline:this.tick+260,turn:a.id,turns:[],done:[],openingLine:clean(d.say,260)};
   a.task=null;this.record("invitation",BY_ID[a.id].short+" invites "+invitees.map(id=>BY_ID[id].short).join(", ")+" to discuss "+this.meeting.topic+".",a.id);return true;
  }
  endMeeting(reason){
@@ -253,10 +256,10 @@ export class World {
   this.meeting=null;this.queuedReply=null;this.nextSocial=this.tick+Math.min(240,8+Math.floor(Math.max(0,this.settings.durationMinutes-60)/10));
  }
  speak(a,text,target,source=this.settings.brain==="demo"?"rules":"ai"){
-  if(this.activeSpeech)return false;const line=clean(text,260);if(!line)return false;
+  if(this.activeSpeech)return false;const line=clean(text,260);if(!line||isRepeat(this,a.id,line))return false;rememberLine(this,a.id,line);
   const ms=Math.max(2000,line.split(/\s+/).length*180+650);
   this.activeSpeech={actor:a.id,to:target,text:line,source,startedAt:this.speechClock,duration:ms,until:this.speechClock+ms,gapUntil:this.speechClock+ms+400};this.lastSpeech={...this.activeSpeech};a.bubble={text:line,until:this.speechClock+ms};a.pose="talk";
-  a.spokenCount=(a.spokenCount||0)+1;a.lastSpokeTick=this.tick;this.record("speech",BY_ID[a.id].short+(target?" → "+BY_ID[target].short:"")+": "+line,a.id,source);return true;
+  a.spokenCount=(a.spokenCount||0)+1;this.dialogueStats??={ai:0,rules:0,story:0};this.dialogueStats[source]=(this.dialogueStats[source]||0)+1;a.lastSpokeTick=this.tick;this.record("speech",BY_ID[a.id].short+(target?" → "+BY_ID[target].short:"")+": "+line,a.id,source);return true;
  }
  relationship(a,d){
   const b=this.residents[d.target],w=this.world;
@@ -269,7 +272,7 @@ export class World {
    this.record("relationship","Nyra accepts "+BY_ID[b.id].short+"’s confession and freely marries him. Her chosen husband becomes king.","witch");
    this.record("coronation",BY_ID[b.id].short+(previousKing===b.id?" confirms":" inherits")+" the crown through the royal marriage.",b.id);return true;
   }
-  if(d.action==="reconcile"){a.jealousy=pct(a.jealousy-35);b.jealousy=pct(b.jealousy-35);a.trust[b.id]=pct(a.trust[b.id]+20);b.trust[a.id]=pct(b.trust[a.id]+20);w.morale=pct(w.morale+5);this.record("peace",BY_ID[a.id].short+" and "+BY_ID[b.id].short+" make peace.",a.id);return true}
+  if(d.action==="reconcile"){a.jealousy=pct(a.jealousy-35);b.jealousy=pct(b.jealousy-35);a.trust[b.id]=pct(a.trust[b.id]+20);b.trust[a.id]=pct(b.trust[a.id]+20);w.morale=pct(w.morale+(a.id==="giri"?9:5));if(a.id==="giri")a.advantageXP=pct((a.advantageXP||0)+5);this.record("peace",BY_ID[a.id].short+" and "+BY_ID[b.id].short+" make peace.",a.id);return true}
   if(d.action==="fight"&&this.arcStage>=3&&BROTHERS.includes(a.id)&&BROTHERS.includes(b.id)&&(a.jealousy>25||a.trust[b.id]<35||this.election)){
    a.health=pct(a.health-13);b.health=pct(b.health-23);a.energy=pct(a.energy-13);b.energy=pct(b.energy-10);a.trust[b.id]=pct(a.trust[b.id]-20);b.trust[a.id]=pct(b.trust[a.id]-25);w.morale=pct(w.morale-12);w.stability=pct(w.stability-5);this.record("conflict",BY_ID[a.id].short+" and "+BY_ID[b.id].short+" clash. Both suffer injuries.",a.id);return true;
   }
@@ -307,7 +310,7 @@ export class World {
   return this.job(a,d.action,d.target||d.room);
  }
  observation(a,purpose){
-  return {purpose,day:this.day,mode:this.settings.mode,self:{id:a.id,health:Math.round(a.health),energy:Math.round(a.energy),hunger:Math.round(a.hunger),mood:Math.round(a.mood),jealousy:Math.round(a.jealousy),trust:a.trust,room:roomAt(a.x,a.y),responsibilities:Object.keys(this.roles).filter(r=>this.roles[r]===a.id),temporaryDuties:Object.keys(this.coverage||{}).filter(r=>this.coverage[r]===a.id),home:a.home,goal:a.goal||"",queuedSteps:a.plan||[],task:a.task?.action||"idle",memory:a.memory},world:{...this.world,roles:this.roles,coverage:this.coverage,arcStage:this.arcStage,plot:{chosen:this.plot.chosen,duels:this.plot.duels,completed:this.plot.completed.slice(),skipped:(this.plot.skipped||[]).slice(),next:this.plot.next},story:chapter(this),arc:this.arcContext(),risk:lifeReasons(this),king:this.king,lastEvent:this.lastEvent,proposals:this.proposals},people:this.living.filter(b=>a.id!==b.id).map(b=>({id:b.id,name:BY_ID[b.id].name,room:roomAt(b.x,b.y),health:Math.round(b.health),hunger:Math.round(b.hunger),jealousy:Math.round(b.jealousy),nearby:this.nearby(a,b),available:this.socialAvailable(b)})),meeting:this.meeting?{topic:this.meeting.topic,room:this.meeting.room,host:this.meeting.host,joined:this.meeting.joined,turns:this.meeting.turns.slice(-8)}:null,election:this.election};
+  return {purpose,day:this.day,mode:this.settings.mode,self:{id:a.id,health:Math.round(a.health),energy:Math.round(a.energy),hunger:Math.round(a.hunger),mood:Math.round(a.mood),jealousy:Math.round(a.jealousy),trust:a.trust,room:roomAt(a.x,a.y),responsibilities:Object.keys(this.roles).filter(r=>this.roles[r]===a.id),temporaryDuties:Object.keys(this.coverage||{}).filter(r=>this.coverage[r]===a.id),home:a.home,goal:a.goal||"",queuedSteps:a.plan||[],task:a.task?.action||"idle",memory:a.memory,advantage:BY_ID[a.id].advantage,advantageXP:a.advantageXP||0,recentSpeech:(this.dialogueRecent||[]).filter(x=>x.id===a.id).slice(-10).map(x=>x.text)},world:{...this.world,duties:dutyRows(this),roles:this.roles,coverage:this.coverage,arcStage:this.arcStage,plot:{chosen:this.plot.chosen,duels:this.plot.duels,completed:this.plot.completed.slice(),skipped:(this.plot.skipped||[]).slice(),next:this.plot.next},story:chapter(this),arc:this.arcContext(),risk:lifeReasons(this),king:this.king,lastEvent:this.lastEvent,proposals:this.proposals},people:this.living.filter(b=>a.id!==b.id).map(b=>({id:b.id,name:BY_ID[b.id].name,room:roomAt(b.x,b.y),health:Math.round(b.health),hunger:Math.round(b.hunger),jealousy:Math.round(b.jealousy),nearby:this.nearby(a,b),available:this.socialAvailable(b)})),meeting:this.meeting?{topic:this.meeting.topic,room:this.meeting.room,host:this.meeting.host,joined:this.meeting.joined,turns:this.meeting.turns.slice(-8)}:null,election:this.election};
  }
  selectDecision(){
   const m=this.meeting;
@@ -315,13 +318,7 @@ export class World {
    if(m.phase==="inviting"){const id=m.invited.find(id=>!m.replies[id]&&this.residents[id].alive);if(id)return [this.residents[id],"invitation"]}
    // Prefetch the next actual model reply during the previous line and listening gap.
    if(m.phase==="talking"&&!m.plotId&&!this.queuedReply&&!m.yieldForNyra){
-    if(this.settings.brain==="ai"&&!this.canRequestAI("scene")&&this.canRequestAI("decision")&&!m.buffer?.length&&!this.scenePending)m.singleTurn=true;
-    if(this.settings.brain==="ai"&&m.singleTurn&&m.turns.length<12&&!m.buffer?.length&&!this.scenePending){
-     const eligible=m.joined.map(id=>this.residents[id]).filter(a=>a?.alive&&a.present&&!m.done.includes(a.id)&&a.id!==this.activeSpeech?.actor&&a.id!==m.turns.at(-1)?.actor);
-     eligible.sort((a,b)=>(a.lastSpokeTick??-1)-(b.lastSpokeTick??-1)||(a.spokenCount||0)-(b.spokenCount||0));
-     if(eligible.length){m.turn=eligible[0].id;return [eligible[0],"conversation"];}
-    }
-    if(this.settings.brain!=="ai"&&m.turn&&this.residents[m.turn].alive&&m.turn!==this.activeSpeech?.actor)return [this.residents[m.turn],"conversation"];
+    
    }
   }
   const people=this.living;if(!people.length)return null;
@@ -426,7 +423,7 @@ export class World {
   // but allow other groups between her scenes so nobody monopolizes the dialogue.
   const nyra=available.find(a=>a.id==="witch");
   if(nyra&&this.arcStage>=1&&(!(nyra.spokenCount||0)||this.tick-(nyra.lastSpokeTick??-1)>100)){available.splice(available.indexOf(nyra),1);available.unshift(nyra);}
-  const group=available.slice(0,3),ids=group.map(a=>a.id),host=group[0],sameRoom=roomAt(host.x,host.y);
+  const group=available.filter(a=>!dutyRows(this).some(d=>d.owner===a.id&&d.remaining<30000)).slice(0,3);if(group.length<2){this.nextSocial=this.tick+24;return;}const ids=group.map(a=>a.id),host=group[0],sameRoom=roomAt(host.x,host.y);
   let room=null,paths=null,seats={};
   if(PUBLIC.includes(sameRoom)&&group.every(a=>roomAt(a.x,a.y)===sameRoom&&dist(a,host)<=10)){room=sameRoom;paths=group.map(()=>[]);}
   else{
@@ -442,41 +439,57 @@ export class World {
   }
   if(!room||!paths){this.nextSocial=this.tick+12;return;}
   for(let i=0;i<group.length;i++){this.interruptWork(group[i]);group[i].path=paths[i];}
-  const topic=group.some(a=>a.id==="witch")&&this.arcStage>=1?(this.world.partner?"The royal marriage and its consequences":this.arcStage>=2?"Nyra, the marriage law and competing ambitions":"Getting to know Nyra"):this.arcStage>=3?"The crown, survival and the final struggle":chapter(this).title;
+  const topic=topicsFor(this,ids);rememberTopic(this,topic);
   const travel=Math.max(...paths.map(p=>p.length));
   this.meeting={id:"scene-"+(this.seq+1)+"-"+this.tick,host:host.id,room,topic,invited:[],replies:{},joined:ids,seats,phase:travel?"gathering":"talking",deadline:this.tick+travel+24,turn:host.id,turns:[],done:[],talkIdleSince:this.tick,buffer:[],batchCount:0,sceneVersion:0,informal:true,singleTurn:false,localBatches:0};
   this.record("meeting",group.map(a=>BY_ID[a.id].short).join(", ")+" gather for a conversation in "+ROOM[room].name+".");
  }
  sceneObservation(m){
-  const participants=m.joined.map(id=>this.residents[id]).filter(a=>a?.alive&&a.present&&!m.done.includes(a.id)).map(a=>({id:a.id,name:BY_ID[a.id].name,personality:BY_ID[a.id].personality,history:BY_ID[a.id].history,health:Math.round(a.health),hunger:Math.round(a.hunger),energy:Math.round(a.energy),jealousy:Math.round(a.jealousy),trust:a.trust,goal:a.goal||"",duties:Object.keys(this.roles).filter(r=>this.effectiveRole(r)===a.id),memory:a.memory.slice(-5),spokenCount:a.spokenCount||0}));
-  return {purpose:"scene",day:this.day,topic:m.topic,room:m.room,participants,world:{...this.world,roles:this.roles,coverage:this.coverage,king:this.king,proposals:this.proposals,story:chapter(this),arc:this.arcContext(),risk:lifeReasons(this),lastEvent:this.lastEvent},election:this.election,recentTurns:m.turns.slice(-6),queuedBeforeNext:(m.buffer||[]).map(t=>({speaker:t.speaker,say:t.say,action:t.action,actionTarget:t.actionTarget}))};
+  const participants=m.joined.map(id=>this.residents[id]).filter(a=>a?.alive&&a.present&&!m.done.includes(a.id)).map(a=>({id:a.id,name:BY_ID[a.id].name,personality:BY_ID[a.id].personality,advantage:BY_ID[a.id].advantage,advantageXP:a.advantageXP||0,history:BY_ID[a.id].history,health:Math.round(a.health),hunger:Math.round(a.hunger),energy:Math.round(a.energy),jealousy:Math.round(a.jealousy),trust:a.trust,goal:a.goal||"",duties:Object.keys(this.roles).filter(r=>this.effectiveRole(r)===a.id),memory:a.memory.slice(-5),spokenCount:a.spokenCount||0}));
+  return {purpose:"scene",day:this.day,topic:m.topic,room:m.room,participants,world:{...this.world,duties:dutyRows(this),roles:this.roles,coverage:this.coverage,king:this.king,proposals:this.proposals,story:chapter(this),arc:this.arcContext(),risk:lifeReasons(this),lastEvent:this.lastEvent},election:this.election,recentTurns:m.turns.slice(-6),recentSpeech:(this.dialogueRecent||[]).slice(-18),requiredLines:m.plotId?(m.buffer||[]).map(t=>({speaker:t.speaker,say:t.say,action:t.action,target:t.target})):undefined,queuedBeforeNext:(m.buffer||[]).map(t=>({speaker:t.speaker,say:t.say,action:t.action,actionTarget:t.actionTarget}))};
  }
  async thinkScene(){
-  const m=this.meeting;if(!m||m.plotId||!["gathering","talking"].includes(m.phase)||m.yieldForNyra||m.singleTurn||this.scenePending||this.queuedReply||!this.canRequestAI("scene")||Date.now()<this.sceneRetryAt)return;
-  m.buffer??=[];m.batchCount??=0;m.sceneVersion??=0;
-  if(m.batchCount>=2||m.buffer.length>5)return;
-  const obs=this.sceneObservation(m);if(obs.participants.length<2)return;
-  const version=m.sceneVersion;this.scenePending=true;
+  const m=this.meeting;if(!m||!["gathering","talking"].includes(m.phase)||m.yieldForNyra||this.scenePending||!this.canRequestAI("scene")||Date.now()<this.sceneRetryAt)return;
+  const version=m.sceneVersion;
+  if(m.plotId){
+   if(m.rewriteRequested||!m.buffer.length||m.plotId==="choice")return;
+   m.rewriteRequested=true;this.scenePending=true;
+   const obs=this.sceneObservation(m);
+   try{
+    const result=validate(await this.brain.decide(BY_ID[m.host]||PEOPLE[0],obs),"scene",obs);
+    if(this.meeting!==m||m.sceneVersion!==version||this.status!=="living")return;
+    // Replace only still-pending speech, never change the authoritatively scheduled action.
+    for(const l of m.buffer){const candidate=result.turns.find(t=>t.speaker===l.speaker&&t.action==="speak"&&!isRepeat(this,l.speaker,t.say));if(candidate&&(l.action==="speak"||l.action==="court"&&/\blove\b/i.test(candidate.say))){l.say=candidate.say;l.source="ai";result.turns.splice(result.turns.indexOf(candidate),1);}}
+    this.aiSucceeded("scene");
+   }catch(e){if(this.meeting===m&&e?.reason!=="sim-day"&&e?.code!=="invalid-model-action")this.aiFailed("scene",e);}
+   finally{this.scenePending=false;}
+   return;
+  }
+  if(m.buffer?.length||m.turns.length>=12)return;
+  const last=m.turns.at(-1)?.actor,available=m.joined.map(id=>this.residents[id]).filter(a=>a?.alive&&a.present&&!m.done.includes(a.id)&&a.id!==last);
+  available.sort((a,b)=>(m.turns.filter(t=>t.actor===a.id).length-m.turns.filter(t=>t.actor===b.id).length)||(a.lastSpokeTick??-1)-(b.lastSpokeTick??-1));
+  const a=available[0];if(!a)return;
+  const obs=this.observation(a,"conversation");obs.meeting.turns=m.turns.slice(-8);obs.recentDialogue=(this.dialogueRecent||[]).slice(-16);obs.independentReply=true;
+  this.scenePending=true;
   try{
-   const scene=validate(await this.brain.decide(BY_ID[m.host]||PEOPLE[0],obs),"scene",obs);
-   if(this.status!=="living"||this.meeting!==m||m.sceneVersion!==version||m.yieldForNyra)return;
-   const current=m.joined.filter(id=>this.residents[id]?.alive&&!m.done.includes(id));
-   if(current.length!==obs.participants.length||obs.participants.some(a=>!current.includes(a.id)))return;
-   m.buffer.push(...scene.turns.map(t=>({...t,source:"ai"})));m.batchCount++;this.sceneRetryAt=0;
-   this.aiSucceeded("scene");
-  }catch(err){
-   if(this.status!=="living"||this.meeting!==m||m.sceneVersion!==version||err?.reason==="sim-day")return;
-   if(err?.code==="invalid-model-action"){this.sceneRecovery={kind:"recovering",message:"Scene was invalid; using individual AI replies.",until:Date.now()+15000};m.singleTurn=true;this.record("decision-skipped","Scene response was invalid; residents switch to individual AI replies.");}
-   else{this.aiFailed("scene",err);if(this.sceneRecovery)m.singleTurn=true;}
-  }finally{this.scenePending=false;}
+   const d=validate(await this.brain.decide(BY_ID[a.id],obs),"conversation",obs);this.lastAIResponseAt=this.tick;
+   if(this.meeting!==m||m.sceneVersion!==version||this.status!=="living"||m.done.includes(a.id)||!a.alive)return;
+   if(d.action==="close"&&!d.say){m.done.push(a.id);return;}
+   if(!d.say||isRepeat(this,a.id,d.say)){this.dialogueStats??={ai:0,rules:0,story:0};this.dialogueStats.rejected=(this.dialogueStats.rejected||0)+1;this.sceneRetryAt=Date.now()+500;return;}
+   if(m.turns.at(-1)?.actor===a.id)return;
+   (m.buffer??=[]).push({speaker:a.id,say:d.say,action:d.action,target:m.joined.includes(d.target)?d.target:null,actionTarget:d.target,stance:d.stance,source:"ai"});
+   m.batchCount=(m.batchCount||0)+1;this.aiSucceeded("scene");this.sceneRetryAt=0;
+  }catch(e){if(this.meeting===m&&e?.reason!=="sim-day"){if(e?.code==="invalid-model-action")this.sceneRetryAt=Date.now()+1500;else this.aiFailed("scene",e);}}
+  finally{this.scenePending=false;}
  }
  playScene(){
   const m=this.meeting;if(!m||m.plotId||m.phase!=="talking"||this.activeSpeech||!m.buffer?.length)return;
   while(m.buffer.length){
    const line=m.buffer.shift(),a=this.residents[line.speaker];
-   if(!a?.alive||!a.present||!m.joined.includes(a.id)||m.done.includes(a.id)||roomAt(a.x,a.y)!==m.room)continue;
+   if(!a?.alive||!a.present||!m.joined.includes(a.id)||m.done.includes(a.id)||roomAt(a.x,a.y)!==m.room||m.turns.at(-1)?.actor===a.id)continue;
    const b=m.joined.find(id=>id===line.target&&id!==a.id&&this.residents[id]?.alive&&!m.done.includes(id))||m.joined.find(id=>id!==a.id&&this.residents[id]?.alive&&!m.done.includes(id));
    if(!b){this.endMeeting("The conversation concludes.");return;}
+   if(isRepeat(this,a.id,line.say)){const replacement=freshLine(this,a.id,b,m.topic,m.turns.at(-1)?.text);if(!replacement)continue;line.say=replacement;line.source="rules";line.action="speak";line.stance="neutral";}
    if(!["speak","close"].includes(line.action)){
     const ok=this.apply(a,{action:line.action,target:line.actionTarget||b},"decision");
     if(!ok){this.invalidateScene();m.singleTurn=true;return;} // a stale or impossible consequential action never executes.
@@ -484,7 +497,7 @@ export class World {
    if(!this.speak(a,line.say,b,line.source||"ai"))continue;
    m.turns.push({actor:a.id,text:line.say});m.talkIdleSince=this.tick;
    if(line.stance==="hostile"){a.trust[b]=pct(a.trust[b]-10);this.residents[b].jealousy=pct(this.residents[b].jealousy+8);}
-   else if(line.stance==="kind")a.trust[b]=pct(a.trust[b]+8);
+   else if(line.stance==="kind"){a.trust[b]=pct(a.trust[b]+5);this.residents[b].trust[a.id]=pct((this.residents[b].trust[a.id]??50)+(a.id==="sugu"||a.id==="giri"?5:3));}
    if(line.action==="close")m.done.push(a.id);
    return;
   }
@@ -558,7 +571,7 @@ export class World {
    }else if(l.action==="court"){
     if(!this.relationship(a,{action:"court",target:"witch",story:true}))continue;
    }
-   if(this.speak(a,say,target,"story")){m.turns.push({actor:a.id,text:say});return;}
+   if(this.speak(a,say,target,l.source||"story")){m.turns.push({actor:a.id,text:say});return;}
   }
   if(m.after?.kind==="duel"&&m.after.pair.every(id=>this.residents[id]?.alive)){
    if(!m.clash){m.clash={pair:m.after.pair.slice(),startTick:this.tick,endTick:this.tick+8};this.record("tension","The challengers confront each other in "+ROOM[m.room].name+".");return;}
@@ -568,14 +581,15 @@ export class World {
  }
  fillLocalScene(){
   const m=this.meeting;if(!m||m.plotId||m.phase!=="talking"||this.activeSpeech||m.buffer?.length||this.queuedReply)return;
-  if(m.turns.length>=12||m.localBatches>=2)return;
-  // Give a pending provider a short head start, never leave the room silent indefinitely.
-  if(this.canRequestAI("scene")&&this.tick-(m.talkIdleSince||this.tick)<12)return;
-  m.buffer??=[];m.buffer.push(...localDialogue(this,m));m.localBatches=(m.localBatches||0)+1;
+  if(m.turns.length>=12)return;
+  const couldUseAI=this.canRequestAI("scene");
+  if(couldUseAI&&this.tick-(m.talkIdleSince??this.tick)<32)return;
+  const lines=localDialogue(this,m);if(!lines.length)return;
+  (m.buffer??=[]).push(...lines);m.localBatches=(m.localBatches||0)+1;
  }
  updateCoverage(){
   const available=this.living,previous=this.coverage||{},next={},changes=[],load=Object.fromEntries(available.map(a=>[a.id,Object.values(this.roles).filter(id=>id===a.id).length]));
-  const preferences={farmer:["jeeva","giri","hari","akshay","sugu","witch"],engineer:["akshay","hari","giri","jeeva","sugu","witch"],steward:["giri","hari","jeeva","akshay","sugu","witch"],entertainer:["sugu","giri","hari","jeeva","akshay","witch"],healer:["witch","giri","jeeva","hari","sugu","akshay"]};
+  const preferences={crown:["hari","giri","jeeva","akshay","sugu","witch"],farmer:["jeeva","giri","hari","akshay","sugu","witch"],engineer:["akshay","hari","giri","jeeva","sugu","witch"],steward:["giri","hari","jeeva","akshay","sugu","witch"],entertainer:["sugu","giri","hari","jeeva","akshay","witch"],healer:["witch","giri","jeeva","hari","sugu","akshay"]};
   for(const [role,order] of Object.entries(preferences)){
    if(this.roles[role]||role==="healer"&&!this.residents.witch.present||!available.length)continue;
    const old=previous[role],candidate=available.find(a=>a.id===old)||available.slice().sort((a,b)=>load[a.id]-load[b.id]||order.indexOf(a.id)-order.indexOf(b.id))[0];
@@ -599,13 +613,22 @@ export class World {
  }
  // Routine upkeep is not an AI decision: no generated speech, votes, relationship
  // changes, invitations, experiments, or role succession. Model choices retain priority.
- routine(){
-  if(this.settings.brain!=="ai")return;
+ routine(criticalOnly=false){
   const w=this.world;
   for(const a of this.living){
-   if(a.id===this.pendingActor||a.plan?.length||this.busy(a)||a.next>this.tick||(a.routineAt||0)>this.tick||this.meeting?.invited.includes(a.id)&&!this.meeting.replies[a.id])continue;
+   const duty=urgentDuty(this,a.id),critical=duty&&(duty.overdue||duty.remaining<40000);
+   if(criticalOnly&&!critical)continue;
+   if(this.meeting?.joined.includes(a.id)||this.meeting?.invited.includes(a.id)&&!this.meeting.replies[a.id]||a.id===this.pendingActor)continue;
+   // A failing system outranks resting or idling, but never teleports or interrupts
+   // actual maintenance. Unfinished essential work still has to complete physically.
+   if(critical&&a.task&&!a.task.essential&&["wait","read"].includes(a.task.action))this.interruptWork(a);
+   if(this.busy(a)||!critical&&(a.plan?.length&&!duty||a.next>this.tick||(a.routineAt||0)>this.tick))continue;
    let action="";const farmer=this.effectiveRole("farmer")===a.id,steward=this.effectiveRole("steward")===a.id,engineer=this.effectiveRole("engineer")===a.id,entertainer=this.effectiveRole("entertainer")===a.id,king=this.roles.crown===a.id,healer=this.effectiveRole("healer")===a.id;
-   if(a.hunger>=55&&w.food>0)action="eat";
+   if(duty?.overdue){a.plan=[];a.goal="Restore "+duty.title;}
+   if(a.hunger>=75&&w.food>0)action="eat";
+   else if(a.energy<22)action="sleep";
+   else if(duty)action=duty.action==="cook"&&w.produce<1?"harvest":duty.action;
+   else if(a.hunger>=55&&w.food>0)action="eat";
    else if(a.energy<38)action="sleep";
    else if(farmer&&w.produce<28)action="harvest";
    else if(steward&&w.food<20&&w.produce>0)action="cook";
@@ -615,7 +638,7 @@ export class World {
    else if(healer&&a.health<70)action="heal";
    else action={hari:"read",jeeva:"exercise",akshay:"read",sugu:"read",giri:"music",witch:"read"}[a.id]||"wait";
    a.routineAt=this.tick+80;
-   if(this.job(a,action)){a.task.source="routine";}
+   if(this.job(a,action)){a.task.source="routine";a.task.essential=!!duty&&(action===duty.action||duty.action==="cook"&&action==="harvest");}
   }
  }
  advance(ms=250,{allowAI=true}={}){
@@ -638,13 +661,13 @@ export class World {
    if(a.health<=0)this.death(a);
   }
   if(this.tick%40===0){
-   this.updateCoverage();const missing=["crown","farmer","engineer","entertainer","steward"].filter(r=>!this.effectiveRole(r)).length;
+   this.updateCoverage();const failed=advanceDuties(this,40*ms);if(failed){this.finishWorld("fallen",failed.title+" failed completely after prolonged neglect. The castle can no longer survive.");return;}const missing=["crown","farmer","engineer","entertainer","steward"].filter(r=>!this.effectiveRole(r)).length;
    if(this.arcStage>=3&&!w.partner&&this.proposals.length>1){for(const a of this.living){if(this.proposals.includes(a.id)&&a.id!==this.king&&a.trust[this.king]<65)a.jealousy=pct(a.jealousy+.55*pace);}}
    if(w.partner){for(const a of this.living){if(a.id==="witch"||a.id===w.partner)continue;if(this.proposals.includes(a.id)&&a.jealousy>=25&&a.trust[w.partner]<60)a.jealousy=pct(a.jealousy+.3*pace);else if(a.trust[w.partner]>=75)a.jealousy=pct(a.jealousy-.3*pace);}}
    const pressure=(w.food<2?1.3:w.food<6?.4:0)+(w.weather==="storm"&&!w.secure?.85:0)+(w.damage*.13)+(!w.power?.3:0)+(w.morale<25?.4:0)+missing*.18;
    w.stability=pct(w.stability+(pressure>0?-pressure:.12)*pace);w.morale=pct(w.morale-(.18+(w.food<5?.45:0))*pace);
    if(w.stability===0&&!this.collapseLogged){this.collapseLogged=true;this.record("collapse","The kingdom has lost its stability. Without recovery the survivors will perish.");}else if(w.stability>15)this.collapseLogged=false;
-   const previousBand=this.lifeBand||lifeBand(lifeValue(this));advanceLife(this,pace);const band=lifeBand(lifeValue(this));this.lifeBand=band;
+   const previousBand=this.lifeBand||lifeBand(lifeValue(this));advanceLife(this,pace);this.world.life=Math.min(this.world.life,dutyLimit(this));const band=lifeBand(lifeValue(this));this.lifeBand=band;
    if(band!==previousBand&&band!=="fallen"){const improving=["fallen","dying","critical","strained","healthy"].indexOf(band)>["fallen","dying","critical","strained","healthy"].indexOf(previousBand);this.record(improving?"recovery":"risk","Kingdom life "+Math.round(lifeValue(this))+"% — "+LIFE_LABELS[band]+". "+(lifeReasons(this).join(", ")||"Conditions are improving")+".");}
    this.updateStory();
   }
@@ -669,7 +692,7 @@ export class World {
     else{
      // Release a participant who explicitly ended their part of the scene.
      const finished=m.joined.filter(id=>m.done.includes(id));if(finished.length){m.joined=m.joined.filter(id=>!m.done.includes(id));for(const id of finished)this.residents[id].next=this.tick+4;}
-     if(m.joined.length<2||m.turns.length>=24||(!m.buffer?.length&&((m.localBatches>=2)||(m.batchCount>=2&&!this.scenePending)||(m.singleTurn&&m.turns.length>=12))))this.endMeeting("The conversation concludes.");
+     if(m.joined.length<2||m.turns.length>=12||(!m.buffer?.length&&m.turns.length>=12))this.endMeeting("The conversation concludes.");
      else{m.talkIdleSince??=this.tick;if(!m.buffer?.length&&this.tick-m.talkIdleSince>=(this.scenePending||this.pending&&m.singleTurn?240:80))this.endMeeting("The discussion adjourns while new dialogue is unavailable.");}
     }
    }
@@ -679,7 +702,7 @@ export class World {
   else if(!this.living.some(a=>BROTHERS.includes(a.id)))this.finishWorld("fallen","The last brother is gone. The kingdom has no surviving heir.");
   else if(this.activeMs>=this.duration)this.finalizeEra();
   else{
-   this.playPlot();this.fillLocalScene();this.playScene();if(!this.meeting)this.scheduleSocial();this.executePlans();
+   this.playPlot();this.fillLocalScene();this.playScene();this.routine(true);if(!this.meeting)this.scheduleSocial();this.executePlans();
    const scene=allowAI?this.thinkScene():undefined,decision=allowAI?this.think():undefined;
    this.routine();return allowAI?Promise.all([scene,decision]):undefined;
   }

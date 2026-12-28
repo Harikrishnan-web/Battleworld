@@ -1,12 +1,12 @@
 // Local regression tests. No live Firebase, no API keys, no network.
 import assert from 'node:assert/strict';
-import {World,parseDuration,MODES} from '../public/environment.js?v=10.5';
-import {BEATS,livingBrothers} from '../public/plot.js?v=10.5';
-import {DialoguePlayback} from '../public/playback.js?v=10.5';
-import {Store,checkpointDue,formatBudget,parseBudget} from '../public/client.js?v=10.5';
+import {World,parseDuration,MODES} from '../public/environment.js?v=10.7';
+import {BEATS,livingBrothers} from '../public/plot.js?v=10.7';
+import {DialoguePlayback} from '../public/playback.js?v=10.7';
+import {Store,checkpointDue,formatBudget,parseBudget} from '../public/client.js?v=10.7';
 import {CONFIG} from '../public/firebase.js';
-import {selectHighlights} from '../public/story.js?v=10.5';
-import {verifyArchive,verifyHighlights} from '../public/chronicle.js?v=10.5';
+import {selectHighlights} from '../public/story.js?v=10.7';
+import {verifyArchive,verifyHighlights} from '../public/chronicle.js?v=10.7';
 const realNow=Date.now;let now=1700000000000;Date.now=()=>now;
 const brainMock={decide:async(p,o)=>o.purpose==="scene"?{turns:Array.from({length:6},(_,i)=>({speaker:o.participants[i%o.participants.length].id,action:"speak",say:"We must protect the kingdom together.",stance:"kind"}))}:o.purpose==="conversation"?{action:"speak",say:"I agree, we need to keep working."}:{action:"wait"}};
 async function era(denied){
@@ -60,4 +60,4 @@ await store.save('k',b,1);
 assert.ok(commits.length>=3);assert.ok(commits.slice(0,-1).every(c=>c.publicSeq===0&&c.writes<=183));assert.equal(commits.at(-1).publicSeq,b.seq);assert.equal(b.outbox.length,0);assert.equal([...data.keys()].filter(k=>k.startsWith('simulations/k/events/')).length,b.seq);
 console.log('PASS chunked archive, final cutoff, no missing events');
 const collapse=new World({durationMinutes:10});for(const a of collapse.living)collapse.death(a);collapse.advance(250,{allowAI:false});assert.equal(collapse.status,'fallen');assert.equal(collapse.world.life,0);
-Date.now=realNow;console.log('PASS ALL V10.5 regression tests');
+Date.now=realNow;console.log('PASS ALL V10.7 regression tests');

@@ -1,3 +1,4 @@
+import {dutyLimit,dutyRows} from "./duties.js?v=10.7";
 // Pure story, survival and highlight-selection helpers shared by the world and replay.
 const clamp=n=>Math.max(0,Math.min(100,Number(n)||0));
 const present=w=>Object.values(w?.residents||{}).filter(a=>a.present);
@@ -7,7 +8,7 @@ export function lifeTarget(w){
  const health=living.reduce((sum,x)=>sum+clamp(x.health),0)/living.length;
  const supplies=Math.min(100,Math.max(0,(Number(s.food)||0)*4+(Number(s.produce)||0)*1.5));
  const infrastructure=Math.max(0,100-(s.power?0:35)-(s.secure?0:25)-Math.max(0,Number(s.damage)||0)*8);
- return clamp(.34*clamp(s.stability)+.20*health+.14*supplies+.10*clamp(s.morale)+.12*100*living.length/Math.max(1,a.length)+.10*infrastructure);
+ return Math.min(dutyLimit(w),clamp(.34*clamp(s.stability)+.20*health+.14*supplies+.10*clamp(s.morale)+.12*100*living.length/Math.max(1,a.length)+.10*infrastructure));
 }
 export function lifeValue(w){
  if(!w||w.status==="fallen")return 0;
@@ -17,6 +18,7 @@ export const lifeBand=n=>n<=0?"fallen":n<25?"dying":n<50?"critical":n<75?"strain
 export const LIFE_LABELS={healthy:"Healthy",strained:"Under strain",critical:"Critical",dying:"Dying",fallen:"Fallen"};
 export function lifeReasons(w){
  const s=w.world||{},a=present(w),living=a.filter(x=>x.alive),reasons=[];
+ for(const d of dutyRows(w))if(d.overdue)reasons.push(d.title+" overdue");
  if(s.food<5)reasons.push("Food shortage");if(s.damage>=3||!s.power)reasons.push("Infrastructure failure");if(s.weather==="storm"&&!s.secure)reasons.push("Unsecured storm");if(s.stability<35)reasons.push("Weak stability");if(s.morale<35)reasons.push("Low morale");
  if(living.some(x=>x.health<40))reasons.push("Residents in danger");if(a.length>living.length)reasons.push((a.length-living.length)+" resident"+(a.length-living.length===1?"":"s")+" lost");
  if(living.some(x=>x.jealousy>=30))reasons.push("Growing rivalry");

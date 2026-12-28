@@ -1,8 +1,8 @@
 // Existing firebase.js is the sole source of public Firebase identifiers.
 // This module intentionally has no direct Gemini key or external runner URL.
 import {CONFIG} from './firebase.js';
-import {World,PEOPLE} from './environment.js?v=10.5';
-import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10.5';
+import {World,PEOPLE} from './environment.js?v=10.7';
+import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10.7';
 const SDK='https://www.gstatic.com/firebasejs/13.5.1/';
 const LEASE=120000, DEFAULT_DAILY=0, RESERVED='battleworld-internal-control-v9';
 const epoch=c=>Number(c?.epoch)||0;
@@ -27,13 +27,13 @@ export function runnerMeta(w,override=null,now=Date.now()){
  if(w.status!=='living')return {state:w.status,message:'Kingdom ended.',until:0,leaseExpires:0};
  const active=r=>r&&(r.kind==='lease'||Number(r.until)>now);
  const recoveries=[['AI',w.recovery],['Conversation',w.sceneRecovery],['Planning',w.decisionRecovery]].filter(([,r])=>active(r));
- if(recoveries.length){const [lane,r]=recoveries[0];return {state:'running',aiState:r.kind==='quota'?'quota':'recovering',message:'Castle running · local dialogue available. '+lane+': '+r.message+(r.kind==='lease'?'':' Automatic retry scheduled.'),until:r.until||0,leaseExpires:now+LEASE};}
+ if(recoveries.length){const [lane,r]=recoveries[0];return {state:'running',aiState:r.kind==='quota'?'quota':'recovering',message:'Castle running · local fallback (not Gemini). '+lane+': '+r.message+(r.kind==='lease'?'':' Automatic retry scheduled.'),until:r.until||0,leaseExpires:now+LEASE};}
  if(w.settings.brain==='ai'&&w.settings.budget>0&&w.calls.count>=w.settings.budget)return {state:'running',aiState:'quota',message:'Simulated-day AI budget used. Rules-based dialogue, tasks and the clock continue; new AI decisions return next simulated day.',until:0,leaseExpires:now+LEASE};
- return {state:'running',aiState:w.pending||w.scenePending?'thinking':'ready',message:w.settings.brain==='demo'?'Rules demo running (no external AI).':w.scenePending?'Castle running · preparing conversation in the background.':w.pending?'Castle running · '+(PEOPLE.find(p=>p.id===w.pendingActor)?.short||'Resident')+' is thinking in the background.':'Castle running · Firebase AI Logic and resident routines.',until:0,leaseExpires:now+LEASE};
+ return {state:'running',aiState:w.pending||w.scenePending?'thinking':'ready',message:w.settings.brain==='demo'?'Rules demo running (no external AI).':w.scenePending?'Castle running · an individual resident is generating a fresh reply.':w.pending?'Castle running · '+(PEOPLE.find(p=>p.id===w.pendingActor)?.short||'Resident')+' is thinking in the background.':(w.dialogueStats?.ai?'Castle running · Gemini dialogue and resident routines.':'Castle running · waiting for first accepted Gemini dialogue.'),until:0,leaseExpires:now+LEASE};
 }
 export function checkpointDue(w,elapsed,changed){
  const long=(w.settings?.durationMinutes||0)>=120;
- const critical=w.outbox?.some(e=>["relationship","coronation","death","ending","arrival","god","collapse"].includes(e.type));
+ const critical=w.outbox?.some(e=>["relationship","coronation","death","ending","arrival","god","collapse","risk"].includes(e.type));
  return elapsed>=(long?55000:30000)||critical&&elapsed>=8000||w.outbox?.length&&elapsed>=(long?40000:15000)||changed&&elapsed>=8000||w.outbox?.length>=100;
 }
 export async function connect(){
@@ -166,7 +166,7 @@ export class Store{
  async testAI(){
   this.assertAdmin();await this.check.getToken(this.appCheck,true);await this.ensureAI();
   const probe={calls:{count:0},settings:{budget:1}},brain=makeBrain(this.ai,this.logic,CONFIG.model||'gemini-3.5-flash-lite',()=>this.reserveAI(null,null,true),()=>this.assertAdmin(),probe);
-  const result=await brain.decide(PEOPLE[0],{purpose:'decision',self:{id:PEOPLE[0].id,hunger:15,energy:90},world:{food:20},people:[]});return 'Firebase AI Logic connected. Valid action: '+result.action;
+  const result=await brain.decide(PEOPLE[0],{purpose:'conversation',self:{id:PEOPLE[0].id,hunger:15,energy:90},world:{food:20},people:[{id:'jeeva',name:'Jeeva'}],meeting:{topic:'A plan for tomorrow',joined:['hari','jeeva'],turns:[{actor:'jeeva',text:'The garden has spare crops. What should we do with them?'}]}});if(!result.say)throw Error('Gemini responded but did not return a spoken line.');return 'Gemini conversation test passed: '+result.say;
  }
  async setProjectLimit(value){
   this.assertAdmin();if(!Number.isSafeInteger(value)||value<0)throw Error('Enter Unlimited or a positive whole number.');
@@ -232,7 +232,7 @@ export class Store{
  }
  async highlightEvents(id,seqs,cutoff,signal){
   this.assertAdmin();if(!Array.isArray(seqs)||seqs.length>32||!seqs.length||seqs.some(n=>!Number.isSafeInteger(n)||n<1||n>cutoff))throw Error("Invalid highlight index.");
-  const out=[];for(let i=0;i<seqs.length;i+=6){signal?.throwIfAborted();const batch=await Promise.all(seqs.slice(i,i+6).map(async seq=>{const doc=await this.db.getDocFromServer(this.eventRef(id,seq));if(!doc.exists())throw Error("A saved highlight is missing. No partial video was produced.");const e=doc.data();if(e.seq!==seq)throw Error("A saved highlight has an invalid sequence.");return {...e,frame:JSON.parse(e.frame)};}));out.push(...batch);}
+  const out=[];for(let i=0;i<seqs.length;i+=6){signal?.throwIfAborted();const batch=await Promise.all(seqs.slice(i,i+6).map(async seq=>{const doc=await this.db.getDocFromServer(this.eventRef(id,seq));if(!doc.exists())throw Error("A saved key event is missing. The replay is incomplete.");const e=doc.data();if(e.seq!==seq)throw Error("A saved key event has an invalid sequence.");return {...e,frame:JSON.parse(e.frame)};}));out.push(...batch);}
   signal?.throwIfAborted();return out;
  }
  async events(id,cutoff,signal){
