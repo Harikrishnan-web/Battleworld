@@ -34,6 +34,7 @@ export function chapter(w){
  const s=w.world||{},a=present(w),alive=a.filter(x=>x.alive);
  if(w.status==="fallen")return {id:"fall",title:"The fall of the kingdom",text:"The last kingdom has fallen. Its chronicle remains."};
  if(w.status==="completed")return {id:"end",title:"The final king",text:alive.length+" of "+a.length+" residents survived the allotted era."};
+ if(w.meeting?.plotId)return {id:"plot-"+w.meeting.plotId,title:w.meeting.topic,text:"The royal court is gathering or speaking. Their choices and conditions shape the outcome."};
  if(lifeValue(w)<25)return {id:"brink",title:"On the brink",text:"The kingdom is losing its ability to sustain its residents."};
  if(alive.some(x=>x.jealousy>=30))return {id:"rivalry",title:"A divided family",text:"Jealousy threatens the brothers' unity. Their choices will shape the outcome."};
  if(w.arcStage>=4)return {id:"reckoning",title:"The final reckoning",text:"The marriage law, survival and the struggle for the crown must be resolved before the deadline."};

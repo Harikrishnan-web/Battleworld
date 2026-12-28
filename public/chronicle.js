@@ -1,5 +1,5 @@
-import {lifeValue} from "./story.js?v=10.2";
-import {drawScene,drawCastle,W,H,BY_ID} from "./environment.js?v=10.2";
+import {lifeValue} from "./story.js?v=10.5";
+import {drawScene,drawCastle,W,H,BY_ID} from "./environment.js?v=10.5";
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function download(blob,name){

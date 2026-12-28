@@ -1,8 +1,8 @@
 // Existing firebase.js is the sole source of public Firebase identifiers.
 // This module intentionally has no direct Gemini key or external runner URL.
 import {CONFIG} from './firebase.js';
-import {World,PEOPLE} from './environment.js?v=10.2';
-import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10.2';
+import {World,PEOPLE} from './environment.js?v=10.5';
+import {makeBrain,RecoveryError,classify,nextUTC} from './decision.js?v=10.5';
 const SDK='https://www.gstatic.com/firebasejs/13.5.1/';
 const LEASE=120000, DEFAULT_DAILY=0, RESERVED='battleworld-internal-control-v9';
 const epoch=c=>Number(c?.epoch)||0;
@@ -25,21 +25,28 @@ const ensureReady=c=>{if(c?.resetting)throw new RecoveryError('configuration','D
 export function runnerMeta(w,override=null,now=Date.now()){
  if(override)return override;
  if(w.status!=='living')return {state:w.status,message:'Kingdom ended.',until:0,leaseExpires:0};
- if(w.recovery){const aiState=w.recovery.kind==='configuration'?'blocked':w.recovery.kind;return {state:'running',aiState,message:'Castle running. AI: '+w.recovery.message,until:w.recovery.until||0,leaseExpires:now+LEASE};}
- if(w.settings.brain==='ai'&&w.settings.budget>0&&w.calls.count>=w.settings.budget)return {state:'running',aiState:'quota',message:'Simulated-day AI budget used. Routine tasks and the clock continue; new AI decisions return next simulated day.',until:0,leaseExpires:now+LEASE};
+ const active=r=>r&&(r.kind==='lease'||Number(r.until)>now);
+ const recoveries=[['AI',w.recovery],['Conversation',w.sceneRecovery],['Planning',w.decisionRecovery]].filter(([,r])=>active(r));
+ if(recoveries.length){const [lane,r]=recoveries[0];return {state:'running',aiState:r.kind==='quota'?'quota':'recovering',message:'Castle running · local dialogue available. '+lane+': '+r.message+(r.kind==='lease'?'':' Automatic retry scheduled.'),until:r.until||0,leaseExpires:now+LEASE};}
+ if(w.settings.brain==='ai'&&w.settings.budget>0&&w.calls.count>=w.settings.budget)return {state:'running',aiState:'quota',message:'Simulated-day AI budget used. Rules-based dialogue, tasks and the clock continue; new AI decisions return next simulated day.',until:0,leaseExpires:now+LEASE};
  return {state:'running',aiState:w.pending||w.scenePending?'thinking':'ready',message:w.settings.brain==='demo'?'Rules demo running (no external AI).':w.scenePending?'Castle running · preparing conversation in the background.':w.pending?'Castle running · '+(PEOPLE.find(p=>p.id===w.pendingActor)?.short||'Resident')+' is thinking in the background.':'Castle running · Firebase AI Logic and resident routines.',until:0,leaseExpires:now+LEASE};
 }
+export function checkpointDue(w,elapsed,changed){
+ const long=(w.settings?.durationMinutes||0)>=120;
+ const critical=w.outbox?.some(e=>["relationship","coronation","death","ending","arrival","god","collapse"].includes(e.type));
+ return elapsed>=(long?55000:30000)||critical&&elapsed>=8000||w.outbox?.length&&elapsed>=(long?40000:15000)||changed&&elapsed>=8000||w.outbox?.length>=100;
+}
 export async function connect(){
- let timer;const imports=Promise.all(['app','auth','firestore','app-check','ai'].map(name=>import(SDK+'firebase-'+name+'.js')));
- const [app,auth,db,check,ai]=await Promise.race([imports,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Firebase libraries did not load. Check your connection and refresh.')),25000)})]).finally(()=>clearTimeout(timer));
+ let timer;const imports=Promise.all(['app','auth','firestore','app-check'].map(name=>import(SDK+'firebase-'+name+'.js')));
+ const [app,auth,db,check]=await Promise.race([imports,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Firebase libraries did not load. Check your connection and refresh.')),25000)})]).finally(()=>clearTimeout(timer));
  const instance=app.initializeApp(CONFIG.firebaseConfig);
  const appCheck=check.initializeAppCheck(instance,{provider:new check.ReCaptchaEnterpriseProvider(CONFIG.recaptchaSiteKey),isTokenAutoRefreshEnabled:true});
  const authentication=auth.initializeAuth(instance,{persistence:auth.inMemoryPersistence});
- const logic=ai.getAI(instance,{backend:new ai.GoogleAIBackend(),useLimitedUseAppCheckTokens:CONFIG.replayProtection!==false});
- return new Store(db,auth,authentication,db.getFirestore(instance),ai,logic,check,appCheck);
+ // AI Logic is optional for the story runner. Load it lazily, separately from Firestore.
+ return new Store(db,auth,authentication,db.getFirestore(instance),null,null,check,appCheck,instance);
 }
 export class Store{
- constructor(db,auth,authentication,firestore,ai,logic,check,appCheck){Object.assign(this,{db,auth,authentication,firestore,ai,logic,check,appCheck});this.token=crypto.randomUUID();}
+ constructor(db,auth,authentication,firestore,ai,logic,check,appCheck,instance){Object.assign(this,{db,auth,authentication,firestore,ai,logic,check,appCheck,instance});this.aiLoading=null;this.aiLoads=0;this.token=crypto.randomUUID();this.lastAuthRefresh=0;this.authRefresh=null;}
  get admin(){return Boolean(CONFIG.adminUid)&&this.authentication.currentUser?.uid===CONFIG.adminUid;}
  assertAdmin(){if(!this.admin)throw new RecoveryError('configuration','Administrator authentication required.');}
  watchAuth(fn){return this.auth.onAuthStateChanged(this.authentication,fn)}
@@ -52,7 +59,7 @@ export class Store{
  list(fn,fail){const d=this.db;return d.onSnapshot(d.query(d.collection(this.firestore,'simulations'),d.orderBy('updatedAt','desc'),d.limit(40)),{includeMetadataChanges:true},s=>fn(s.docs.map(x=>({id:x.id,...x.data()})).filter(x=>x.id!==RESERVED),s.size===40?s.docs.at(-1):null,s.metadata.fromCache),fail);}
  async older(cursor){const d=this.db,s=await d.getDocsFromServer(d.query(d.collection(this.firestore,'simulations'),d.orderBy('updatedAt','desc'),d.startAfter(cursor),d.limit(40)));return {items:s.docs.map(x=>({id:x.id,...x.data()})).filter(x=>x.id!==RESERVED),cursor:s.size===40?s.docs.at(-1):null};}
  async get(id){const s=await this.db.getDocFromServer(this.ref(id));if(!s.exists())throw Error('Simulation not found.');return JSON.parse(s.data().snapshot);}
- watch(id,fn,fail){return this.db.onSnapshot(this.ref(id),s=>fn(s.exists()?JSON.parse(s.data().snapshot):null),fail);}
+ watch(id,fn,fail){return this.db.onSnapshot(this.ref(id),s=>{const data=s.exists()?s.data():null;fn(data?JSON.parse(data.snapshot):null,data?.updatedAt?.toMillis?.()||null);},fail);}
  watchControl(fn,fail){this.assertAdmin();return this.db.onSnapshot(this.controlRef(),s=>fn(s.data()||{}),fail);}
  publicData(w,meta){return {name:w.settings.name,mode:w.settings.mode,status:w.status,snapshot:JSON.stringify({...w.publicSnapshot(),runner:meta}),updatedAt:this.db.serverTimestamp()};}
  privateData(w,owner,expires){return {snapshot:JSON.stringify(w.snapshot()),lease:owner,expires};}
@@ -74,22 +81,34 @@ export class Store{
    if(!manual&&c.activeId!==id)throw leaseError();
    const now=Date.now();if(c.owner&&c.owner!==this.token&&c.expires>now||state.lease&&state.lease!==this.token&&state.expires>now)throw leaseError();
    const w=World.restore(JSON.parse(state.snapshot));if(w.status!=='living')throw new RecoveryError('configuration','This kingdom has ended.');
-   w.settings.budget=maxBudget(w.settings.budget);if(manual||removedMinuteWait(w.recovery)||isDailyWait(w.recovery)&&hasDailyRoom(c)){w.recovery=null;w.error='';w.failureStreak=0;}
+   w.settings.budget=maxBudget(w.settings.budget);if(manual||removedMinuteWait(w.recovery)||isDailyWait(w.recovery)&&hasDailyRoom(c)){w.recovery=null;w.error='';w.failureStreak=0;if(manual){w.sceneRecovery=null;w.decisionRecovery=null;w.sceneFailures=w.decisionFailures=0;}}
    const fence=epoch(c)+1,expires=now+LEASE;
    tx.set(this.controlRef(),{activeId:id,owner:this.token,expires,epoch:fence},{merge:true});tx.set(this.privateRef(id),this.privateData(w,this.token,expires));tx.set(this.ref(id),this.publicData(w,runnerMeta(w)));
    return {state:w.snapshot(),fence};
   });
  }
  async save(id,w,fence,release=false,override=null){
-  this.assertAdmin();const d=this.db,events=w.outbox.slice(),state=JSON.stringify(w.snapshot()),meta=release?{state:w.status==='living'?'paused':w.status,message:w.status==='living'?'Manually paused.':'Kingdom ended.',until:0,leaseExpires:0}:runnerMeta(w,override),pub=this.publicData(w,meta);
-  if(events.length>400)throw new RecoveryError('configuration','Archive backlog is too large. Preserve this tab and check Firestore.');
-  await d.runTransaction(this.firestore,async tx=>{
-   const [cs,ss]=await Promise.all([tx.get(this.controlRef()),tx.get(this.privateRef(id))]);const c=cs.data()||{};this.owns(c,id,fence);if(ss.data()?.lease!==this.token)throw leaseError();
-   const expires=release?0:Date.now()+LEASE;
-   tx.set(this.controlRef(),release?{activeId:'',owner:'',expires:0,epoch:epoch(c)+1}:{expires},{merge:true});
-   tx.set(this.privateRef(id),{snapshot:state,lease:release?'':this.token,expires});tx.set(this.ref(id),pub);
-   for(const e of events)tx.set(this.eventRef(id,e.seq),{...e,frame:JSON.stringify(e.frame)});
-  });
+  this.assertAdmin();
+  const d=this.db,events=w.outbox.slice(),state=JSON.stringify(w.snapshot()),meta=release?{state:w.status==='living'?'paused':w.status,message:w.status==='living'?'Manually paused.':'Kingdom ended.',until:0,leaseExpires:0}:runnerMeta(w,override),pub=this.publicData(w,meta);
+  // Keep each transaction below Firestore's write limit and a bounded byte budget.
+  // Earlier chunks are not exposed through the current public snapshot's cutoff.
+  // Replay can safely overwrite their sequence IDs if interrupted.
+  const batches=[];let chunk=[],bytes=0;
+  for(const e of events){const size=JSON.stringify(e).length*3;
+   if(chunk.length&&(chunk.length>=180||bytes+size>3000000)){batches.push(chunk);chunk=[];bytes=0;}
+   chunk.push(e);bytes+=size;
+  }batches.push(chunk);
+  for(let i=0;i<batches.length;i++){
+   const last=i===batches.length-1,part=batches[i];
+   await d.runTransaction(this.firestore,async tx=>{
+    const [cs,ss]=await Promise.all([tx.get(this.controlRef()),tx.get(this.privateRef(id))]);const c=cs.data()||{};this.owns(c,id,fence);if(ss.data()?.lease!==this.token)throw leaseError();
+    const expires=last&&release?0:Date.now()+LEASE;
+    tx.set(this.controlRef(),last&&release?{activeId:'',owner:'',expires:0,epoch:epoch(c)+1}:{expires},{merge:true});
+    if(last){tx.set(this.privateRef(id),{snapshot:state,lease:release?'':this.token,expires});tx.set(this.ref(id),pub);}
+    else tx.set(this.privateRef(id),{expires},{merge:true});
+    for(const e of part)tx.set(this.eventRef(id,e.seq),{...e,frame:JSON.stringify(e.frame)});
+   });
+  }
   w.outbox.splice(0,events.length);return meta;
  }
  async pauseRemote(id){
@@ -114,9 +133,38 @@ export class Store{
    tx.set(this.controlRef(),{aiDay:day,aiCount:count+1,...(diagnostic?{lastDiagnostic:now}:{expires:now+LEASE})},{merge:true});
   });
  }
- brain(id,fence,w){return makeBrain(this.ai,this.logic,CONFIG.model||'gemini-3.5-flash-lite',()=>this.reserveAI(id,fence),()=>this.assertAdmin(),w);}
+ // Refresh SDK-managed tokens on authorization failures, without disabling any
+ // security enforcement or ever exposing token material.
+ async refreshCredentials(){
+  this.assertAdmin();
+  if(this.authRefresh)return this.authRefresh;
+  if(Date.now()-this.lastAuthRefresh<60000)return;
+  this.lastAuthRefresh=Date.now();
+  this.authRefresh=Promise.allSettled([this.authentication.currentUser.getIdToken(true),this.check.getToken(this.appCheck,true)]).finally(()=>{this.authRefresh=null});
+  return this.authRefresh;
+ }
+ async ensureAI(){
+  if(this.ai&&this.logic)return;
+  if(this.aiLoading)return this.aiLoading;
+  const attempt=this.aiLoads++,url=SDK+'firebase-ai.js'+(attempt?'?retry='+Date.now():'');
+  let timer;
+  this.aiLoading=(async()=>{
+   const mod=await Promise.race([import(url),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Firebase AI SDK timed out')),25000)})]).finally(()=>clearTimeout(timer));
+   const logic=mod.getAI(this.instance,{backend:new mod.GoogleAIBackend(),useLimitedUseAppCheckTokens:CONFIG.replayProtection!==false});
+   this.ai=mod;this.logic=logic;
+  })().finally(()=>{this.aiLoading=null});
+  return this.aiLoading;
+ }
+ brain(id,fence,w){
+  let delegate=null;
+  return {decide:async(profile,obs)=>{
+   await this.ensureAI();
+   delegate??=makeBrain(this.ai,this.logic,CONFIG.model||'gemini-3.5-flash-lite',()=>this.reserveAI(id,fence),()=>this.assertAdmin(),w,()=>this.refreshCredentials());
+   return delegate.decide(profile,obs);
+  }};
+ }
  async testAI(){
-  this.assertAdmin();await this.check.getToken(this.appCheck,true);
+  this.assertAdmin();await this.check.getToken(this.appCheck,true);await this.ensureAI();
   const probe={calls:{count:0},settings:{budget:1}},brain=makeBrain(this.ai,this.logic,CONFIG.model||'gemini-3.5-flash-lite',()=>this.reserveAI(null,null,true),()=>this.assertAdmin(),probe);
   const result=await brain.decide(PEOPLE[0],{purpose:'decision',self:{id:PEOPLE[0].id,hunger:15,energy:90},world:{food:20},people:[]});return 'Firebase AI Logic connected. Valid action: '+result.action;
  }
